@@ -1,15 +1,15 @@
 [project]
 name = "honeypot-shelf"
-version = "0.87.2"
+version = "0.87.3"
 description = "Management and monitoring overview for a fleet of OpenCanary honeypots, across multiple companies"
 readme = "README.md"
 requires-python = ">=3.14"
 license = { text = "PolyForm-Noncommercial-1.0.0" }
 
 dependencies = [
-    "fastapi>=0.164.0",
+    "fastapi>=0.165.0",
     "uvicorn[standard]>=0.54.0",
-    "pydantic>=2.14.3",
+    "pydantic>=2.14.4",
     "pydantic-settings>=2.16.3",
     "sqlalchemy[asyncio]>=2.1.9",
     "asyncpg>=0.32.0",
@@ -18,13 +18,13 @@ dependencies = [
     # version. Only the lower bound is pinned here — the real upper bound
     # comes from `kombu[redis]` (Celery's transport layer). See
     # wiki/Architecture.md, "Dependency version notes".
-    "redis[hiredis]>=8.1.0",
+    "redis[hiredis]>=8.2.0",
     # Task queue: broker AND result backend are the same Redis instance
     # (REDIS_URL). Used for the daily housekeeping jobs (event/audit-log
     # purge, snapshot rollups) — event ingestion itself is a plain, fast
     # synchronous DB write, not queued. See app/tasks/celery_app.py.
     "celery[redis]>=5.7.0",
-    "asyncssh>=2.24.1",
+    "asyncssh>=2.24.2",
     "jinja2>=3.1.6",
     "python-multipart>=0.0.34",
     "cryptography>=50.0.2",
@@ -43,7 +43,7 @@ dependencies = [
     # validation. Used together with Starlette's own SessionMiddleware (no
     # new dependency needed for that) to carry state/nonce across the
     # redirect to/from the provider.
-    "authlib>=1.9.9",
+    "authlib>=1.9.10",
     # HTTP client for this app's own outbound requests (push/chat
     # notifications, the GeoIP download, a remote logo) and for Authlib:
     # authlib.integrations.starlette_client (app/auth/oidc.py) imports its
@@ -53,7 +53,7 @@ dependencies = [
     # (github.com/pydantic/httpx2), same API under a new package name.
     "httpx2>=2.16.2",
     # TOTP (RFC 6238) generation/verification for two-factor authentication.
-    "pyotp>=2.12.0",
+    "pyotp>=2.12.2",
     # Renders the TOTP enrollment QR code as inline SVG — deliberately used
     # without its optional Pillow/PNG extra, which isn't needed for that.
     "qrcode>=8.2",
@@ -80,15 +80,15 @@ dev = [
     # `pytest -n auto`: the suite on every CPU core (CI does this).
     "pytest-xdist>=3.8.0",
     "aiosqlite>=0.22.1",
-    "ruff>=0.17.5",
+    "ruff>=0.17.6",
     "mypy>=2.4.1",
     "python-dotenv>=1.2.4",
-    "types-authlib>=1.8.0.20261106",
-    "types-croniter>=6.2.4.20261118",
-    "types-ldap3>=2.9.13.20261107",
-    "types-qrcode>=8.2.0.20260518",
-    "pyyaml>=6.0.3",
-    "types-pyyaml>=6.0.12.20261113",
+    "types-authlib>=1.9.10.20261123",
+    "types-croniter>=6.2.4.20261122",
+    "types-ldap3>=2.9.13.20261122",
+    "types-qrcode>=8.2.0.20261122",
+    "pyyaml>=6.0.4",
+    "types-pyyaml>=6.0.12.20261122",
 ]
 # Coverage-guided fuzzing (`python -m fuzz.run`, `.github/workflows/fuzz.yml`).
 # Atheris ships Linux wheels only; `tests/test_fuzz_targets.py` runs the same
