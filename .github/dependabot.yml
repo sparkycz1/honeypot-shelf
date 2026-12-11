@@ -55,6 +55,15 @@ updates:
       interval: "weekly"
     cooldown:
       default-days: 7
+    # A new PostgreSQL major can't open the previous major's data directory
+    # (it needs pg_upgrade or a dump/restore), and the bundled TimescaleDB
+    # profile has to move to the same major at the same time — so a major
+    # is adopted on purpose, in a dependency round with an upgrade path,
+    # never as a one-line tag bump (#117 proposed 19.0 before TimescaleDB
+    # had a pg19 image).
+    ignore:
+      - dependency-name: "postgres"
+        update-types: ["version-update:semver-major"]
     open-pull-requests-limit: 15
     labels:
       - "dependencies"

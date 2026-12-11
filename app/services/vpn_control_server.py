@@ -160,18 +160,18 @@ async def serve(socket_path: str | None = None) -> None:
         app_pw = pwd.getpwnam("app")
     except KeyError:
         # Shouldn't happen — `vpn` reuses the exact same image as
-        # `web`/`worker`, which is what creates this user — but falling
-        # back to the old world-writable mode keeps the control socket
-        # actually usable (loudly) rather than silently unreachable from
-        # `web`/`worker` if this image ever stops matching that
-        # assumption.
-        logger.error(
-            "No 'app' user found in this image — leaving the control socket world-writable."
-        )
-        os.chmod(socket_path, 0o666)  # noqa: S103, PTH101 - see comment above
-    else:
-        os.chown(socket_path, app_pw.pw_uid, app_pw.pw_gid)
-        os.chmod(socket_path, 0o600)  # noqa: PTH101 - see comment above
+        # `web`/`worker`, which is what creates this user. Fail closed if
+        # it ever does: a world-writable control socket would let any
+        # process that can reach the shared volume bring the VPN up/down,
+        # and an unusable VPN overlay is the far smaller harm.
+        server.close()
+        await server.wait_closed()
+        with contextlib.suppress(FileNotFoundError):
+            os.remove(socket_path)  # noqa: PTH107
+        logger.error("No 'app' user found in this image — refusing to serve the control socket.")
+        raise RuntimeError("vpn_control_server: no 'app' user to own the control socket") from None
+    os.chown(socket_path, app_pw.pw_uid, app_pw.pw_gid)
+    os.chmod(socket_path, 0o600)  # noqa: PTH101 - see comment above
     logger.info("vpn_control_server listening on %s", socket_path)
     async with server:
         await server.serve_forever()

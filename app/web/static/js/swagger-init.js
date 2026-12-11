@@ -3,14 +3,19 @@
 // inline scripts — see app/web/routes/api_docs.py.
 window.addEventListener("DOMContentLoaded", function () {
   var mount = document.getElementById("swagger-ui");
+  // Swagger UI's own dark palette hangs off `html.dark-mode`. The standalone
+  // top bar used to set that class; without it, follow the app's theme.
+  var root = document.documentElement;
+  root.classList.toggle("dark-mode", root.dataset.theme !== "light");
   window.ui = SwaggerUIBundle({
     url: mount.dataset.openapiUrl,
     dom_id: "#swagger-ui",
-    // SwaggerUIStandalonePreset comes from the separate
-    // swagger-ui-standalone-preset.js bundle (its own global, not a
-    // property of SwaggerUIBundle, despite what some older examples show).
-    presets: [SwaggerUIBundle.presets.apis, SwaggerUIStandalonePreset],
-    layout: "StandaloneLayout",
+    // BaseLayout, not the standalone preset's StandaloneLayout: that one only
+    // adds Swagger's own top bar (its logo and an "Explore" box for loading
+    // some other spec URL), and the logo is an SVG with an inline <style>
+    // element that this app's CSP (style-src 'self') refuses.
+    presets: [SwaggerUIBundle.presets.apis],
+    layout: "BaseLayout",
     // No third-party spec validator call (validator.swagger.io) — this is
     // an internal admin tool's API shape, not something to hand to an
     // outside service, and it would be silently blocked by connect-src
