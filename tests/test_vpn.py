@@ -678,23 +678,28 @@ async def test_serve_restricts_the_socket_to_the_app_user(tmp_path, monkeypatch)
     assert mode == 0o600
 
 
-async def test_serve_falls_back_to_world_writable_if_the_app_user_is_missing(
-    tmp_path, monkeypatch, caplog
-):
+async def test_serve_refuses_to_start_if_the_app_user_is_missing(tmp_path, monkeypatch, caplog):
     """Shouldn't happen in the real image (see serve()'s own comment), but
-    if it ever does, the socket must stay usable (loudly) rather than
-    silently unreachable from `web`/`worker`."""
+    if it ever does, serve() fails closed: no world-writable socket, no
+    socket left behind, a loud error instead."""
+    from app.services import vpn_control_server
 
     def _raise(name: str) -> None:
         raise KeyError(name)
 
     monkeypatch.setattr(pwd, "getpwnam", _raise)
+    chmod_calls: list[tuple[str, int]] = []
+    monkeypatch.setattr(os, "chmod", lambda path, mode: chmod_calls.append((path, mode)))
 
-    with caplog.at_level("ERROR"):
-        _socket_path, mode = await _run_serve_briefly(tmp_path, monkeypatch)
+    socket_path = tmp_path / "control.sock"
+    with caplog.at_level("ERROR"), pytest.raises(RuntimeError, match="no 'app' user"):
+        await vpn_control_server.serve(str(socket_path))
 
-    assert "leaving the control socket world-writable" in caplog.text
-    assert mode == 0o666
+    assert "refusing to serve the control socket" in caplog.text
+    assert chmod_calls == []
+    # Not `socket_path.exists()`: the autouse fixture above patches
+    # os.path.exists, which pathlib uses too.
+    assert list(tmp_path.iterdir()) == []
 
 
 # --- app.services.wireguard (mocked Unix-socket control server) ----------

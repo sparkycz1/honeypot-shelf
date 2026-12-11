@@ -24,7 +24,6 @@ router = APIRouter()
 
 THEME_COOKIE_NAME = "theme"
 _COOKIE_MAX_AGE_SECONDS = 60 * 60 * 24 * 365
-_VALID_THEMES = ("light", "dark")
 
 
 def _safe_redirect_target(next_path: str) -> str:
@@ -39,7 +38,9 @@ def _safe_redirect_target(next_path: str) -> str:
 
 @router.post("/theme", dependencies=[Depends(verify_csrf)])
 async def set_theme(theme: str = Form(...), next: str = Form("/dashboard")) -> RedirectResponse:
-    chosen = theme if theme in _VALID_THEMES else "dark"
+    # A literal, never the submitted string itself: the cookie value can only
+    # ever be one of the two constants, whatever the form field held.
+    chosen = "light" if theme == "light" else "dark"
     response = RedirectResponse(
         url=_safe_redirect_target(next), status_code=303
     )
