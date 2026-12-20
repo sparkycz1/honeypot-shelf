@@ -1,14 +1,14 @@
 [project]
 name = "honeypot-shelf"
-version = "0.87.4"
+version = "0.87.5"
 description = "Management and monitoring overview for a fleet of OpenCanary honeypots, across multiple companies"
 readme = "README.md"
 requires-python = ">=3.14"
 license = { text = "PolyForm-Noncommercial-1.0.0" }
 
 dependencies = [
-    "fastapi>=0.165.0",
-    "uvicorn[standard]>=0.54.0",
+    "fastapi>=0.168.3",
+    "uvicorn[standard]>=0.58.0",
     "pydantic>=2.14.4",
     "pydantic-settings>=2.16.3",
     "sqlalchemy[asyncio]>=2.1.9",
@@ -18,20 +18,20 @@ dependencies = [
     # version. Only the lower bound is pinned here — the real upper bound
     # comes from `kombu[redis]` (Celery's transport layer). See
     # wiki/Architecture.md, "Dependency version notes".
-    "redis[hiredis]>=8.2.0",
+    "redis[hiredis]>=8.2.1",
     # Task queue: broker AND result backend are the same Redis instance
     # (REDIS_URL). Used for the daily housekeeping jobs (event/audit-log
     # purge, snapshot rollups) — event ingestion itself is a plain, fast
     # synchronous DB write, not queued. See app/tasks/celery_app.py.
     "celery[redis]>=5.7.0",
-    "asyncssh>=2.24.2",
+    "asyncssh>=2.25.0",
     "jinja2>=3.1.6",
-    "python-multipart>=0.0.34",
+    "python-multipart>=0.0.37",
     "cryptography>=50.0.2",
     "itsdangerous>=2.2.0",
     # Standard 5-field cron expression parsing/next-run computation for
     # Scheduling (app/scheduling/). Well-established, tiny, no transitive deps.
-    "croniter>=7.0.0",
+    "croniter>=8.0.0",
     # --- Authentication (app/auth/) ---
     # Argon2id password hashing for local accounts — current OWASP-recommended
     # default, memory-hard (better GPU/ASIC resistance than bcrypt).
@@ -43,7 +43,7 @@ dependencies = [
     # validation. Used together with Starlette's own SessionMiddleware (no
     # new dependency needed for that) to carry state/nonce across the
     # redirect to/from the provider.
-    "authlib>=1.9.10",
+    "authlib>=1.9.12",
     # HTTP client for this app's own outbound requests (push/chat
     # notifications, the GeoIP download, a remote logo) and for Authlib:
     # authlib.integrations.starlette_client (app/auth/oidc.py) imports its
@@ -56,7 +56,7 @@ dependencies = [
     "pyotp>=2.12.2",
     # Renders the TOTP enrollment QR code as inline SVG — deliberately used
     # without its optional Pillow/PNG extra, which isn't needed for that.
-    "qrcode>=8.2",
+    "qrcode>=8.3.1",
     # Renders Company/Honeypot notes from Markdown to HTML — pure Python,
     # no C extension. Used with its default escape=True (raw HTML in the
     # source is escaped to text, not passed through). See app.web.templating.
@@ -64,7 +64,7 @@ dependencies = [
     # WebAuthn/passkey registration and authentication ceremony verification
     # (RP-side): attestation/assertion signature checking, challenge
     # handling. See app/auth/webauthn.py.
-    "webauthn>=3.0.1",
+    "webauthn>=3.1.0",
     # Reads a MaxMind-DB-format (.mmdb) database this app downloads itself
     # (Settings -> GeoIP, app.services.geoip) - never bundled, since
     # redistributing MaxMind's own GeoLite2 data isn't allowed under their
@@ -80,15 +80,15 @@ dev = [
     # `pytest -n auto`: the suite on every CPU core (CI does this).
     "pytest-xdist>=3.8.0",
     "aiosqlite>=0.22.1",
-    "ruff>=0.17.6",
-    "mypy>=2.4.1",
+    "ruff>=0.17.8",
+    "mypy>=2.5.0",
     "python-dotenv>=1.2.4",
-    "types-authlib>=1.9.10.20261123",
-    "types-croniter>=6.2.4.20261122",
-    "types-ldap3>=2.9.13.20261122",
-    "types-qrcode>=8.2.0.20261122",
-    "pyyaml>=6.0.4",
-    "types-pyyaml>=6.0.12.20261122",
+    "types-authlib>=1.9.12.20261220",
+    "types-croniter>=8.0.0.20261217",
+    "types-ldap3>=2.9.13.20261220",
+    "types-qrcode>=8.3.0.20261218",
+    "pyyaml>=6.0.5",
+    "types-pyyaml>=6.0.12.20261220",
 ]
 # Coverage-guided fuzzing (`python -m fuzz.run`, `.github/workflows/fuzz.yml`).
 # Atheris ships Linux wheels only; `tests/test_fuzz_targets.py` runs the same
@@ -99,14 +99,14 @@ fuzz = [
 # The browser smoke test (`e2e/`, the `browser` job in ci.yml): every main
 # page in Chromium under the real CSP. Not part of the default `pytest` run.
 e2e = [
-    "playwright>=1.65.2",
+    "playwright>=1.66.1",
 ]
 
 [tool.uv]
 package = false
-# `.python-version` pins Python 3.15.2, which older uv releases can't
+# `.python-version` pins Python 3.15.3, which older uv releases can't
 # download — fail with a clear "update uv" message instead.
-required-version = ">=0.13"
+required-version = ">=0.14"
 # Never resolve to an alpha/beta/rc, even when a newer stable dependency
 # (e.g. redis-py beyond kombu's cap) is only satisfiable by one.
 prerelease = "disallow"

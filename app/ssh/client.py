@@ -36,7 +36,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Callable
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import asyncssh
 
@@ -139,10 +139,13 @@ def _build_connect_kwargs(
     honeypot: Honeypot,
     secret: str | None,
     client_factory: Callable[[], asyncssh.SSHClient],
-) -> dict[str, object]:
+) -> dict[str, Any]:
+    """Keyword arguments for `asyncssh.connect`. `Any` values because
+    asyncssh types each keyword separately (since 2.25), so a
+    `dict[str, object]` no longer unpacks into it."""
     from app.db.models.honeypot import AuthMethod  # local import, see TYPE_CHECKING above
 
-    kwargs: dict[str, object] = {
+    kwargs: dict[str, Any] = {
         "host": honeypot.ip_address,
         "port": honeypot.port,
         "username": honeypot.username,
@@ -239,7 +242,7 @@ async def open_shell_session(
     """
     conn = await open_connection(honeypot, secret, timeout_seconds)
     try:
-        process = await conn.create_process(
+        process: asyncssh.SSHClientProcess[bytes] = await conn.create_process(
             term_type=term_type,
             term_size=term_size,
             encoding=None,
