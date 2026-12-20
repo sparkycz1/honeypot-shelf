@@ -314,13 +314,11 @@ def test_build_write_command_runs_end_to_end_without_fixed_tmp_paths(tmp_path, m
     and `systemctl`: the config lands in place (0644, nothing left next to
     it), the script uses a fresh `mktemp` name rather than a fixed /tmp
     path another local account could pre-create, and it is removed after."""
-    import app.ssh.opencanary_config as opencanary_config
-
     etc = tmp_path / "etc" / "opencanaryd"
     etc.mkdir(parents=True)
     target = etc / "opencanary.conf"
     target.write_text("{}")
-    monkeypatch.setattr(opencanary_config, "OPENCANARY_CONFIG_PATH", str(target))
+    monkeypatch.setattr("app.ssh.opencanary_config.OPENCANARY_CONFIG_PATH", str(target))
 
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
