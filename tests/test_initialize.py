@@ -689,7 +689,9 @@ def test_wrap_for_sudo_root_needs_no_sudo():
 
 def test_wrap_for_sudo_non_root_without_password_uses_sudo_dash_n():
     wrapped = wrap_for_sudo("echo hi\n", ssh_username="pi", sudo_password=None)
-    assert "sudo -n bash /tmp/.honeypotshelf-initialize.sh" in wrapped
+    assert "f=$(mktemp /tmp/.honeypotshelf-initialize-XXXXXXXX) || exit 1; " in wrapped
+    assert 'sudo -n bash "$f"' in wrapped
+    assert 'rm -f "$f"' in wrapped
     assert "sudo -S" not in wrapped
 
 

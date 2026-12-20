@@ -4,7 +4,15 @@ app.ssh.opencanary_config and app.web.routes.honeypots's config routes.
 
 from __future__ import annotations
 
+import json
+import os
+import pathlib
 import re
+import stat
+import subprocess
+import sys
+
+import pytest
 
 from app.db.models.company import Company
 from app.db.models.honeypot import AuthMethod, Honeypot
@@ -298,3 +306,44 @@ def test_enabled_module_tag_names_only_lists_toggled_on_modules():
     assert "ssh" in names
     assert "http" not in names
     assert "general" not in names  # config-only, never a toggleable service
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="runs the generated command in a POSIX shell")
+def test_build_write_command_runs_end_to_end_without_fixed_tmp_paths(tmp_path, monkeypatch):
+    """Runs the real generated command in bash, with stand-ins for `sudo`
+    and `systemctl`: the config lands in place (0644, nothing left next to
+    it), the script uses a fresh `mktemp` name rather than a fixed /tmp
+    path another local account could pre-create, and it is removed after."""
+    etc = tmp_path / "etc" / "opencanaryd"
+    etc.mkdir(parents=True)
+    target = etc / "opencanary.conf"
+    target.write_text("{}")
+    monkeypatch.setattr("app.ssh.opencanary_config.OPENCANARY_CONFIG_PATH", str(target))
+
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    log = tmp_path / "calls.log"
+    (bin_dir / "sudo").write_text('#!/bin/sh\n[ "$1" = -n ] && shift\nexec "$@"\n')
+    (bin_dir / "systemctl").write_text(f'#!/bin/sh\necho "$@" >> {log}\n')
+    for stub in ("sudo", "systemctl"):
+        (bin_dir / stub).chmod(0o755)
+
+    command = build_write_command({**_SAMPLE_CONFIG, "smb.enabled": True})
+    assert ".honeypotshelf-opencanary.conf" not in command
+    assert "f=$(mktemp /tmp/.honeypotshelf-opencanary-XXXXXXXX)" in command
+
+    shared_tmp = pathlib.Path("/tmp")  # noqa: S108 - checking what the script leaves there
+    before = set(shared_tmp.glob(".honeypotshelf-opencanary-*"))
+    result = subprocess.run(  # noqa: S603 - fixed argv, test-only
+        ["/bin/bash", "-c", command],
+        env={**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}"},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    assert json.loads(target.read_text()) == {**_SAMPLE_CONFIG, "smb.enabled": True}
+    assert stat.S_IMODE(target.stat().st_mode) == 0o644
+    assert sorted(p.name for p in etc.iterdir()) == ["opencanary.conf"]
+    assert set(shared_tmp.glob(".honeypotshelf-opencanary-*")) <= before
+    assert log.read_text().splitlines() == ["restart opencanary", "enable --now smbd nmbd"]

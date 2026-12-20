@@ -294,6 +294,9 @@ alias cp='cp -i'
 # truncated from the device name given in the Initialize form.
 _SMB_SHARE_PATH = "/samba"
 
+# `mktemp` template for the script `wrap_for_sudo` runs (see there).
+_SCRIPT_TEMPLATE = "/tmp/.honeypotshelf-initialize-XXXXXXXX"  # noqa: S108 - mktemp, removed after
+
 
 def _smb_conf(device_name: str) -> str:
     netbios_name = device_name[:15]
@@ -812,11 +815,15 @@ def wrap_for_sudo(script: str, *, ssh_username: str, sudo_password: str | None) 
     if ssh_username == "root":
         return script
     marker = "HONEYPOTSHELF_INITIALIZE_SCRIPT"
-    script_path = "/tmp/.honeypotshelf-initialize.sh"  # noqa: S108 - always written then removed below
-    write_script = f"cat > {script_path} <<'{marker}'\n{script}{marker}\n"
+    # A fresh `mktemp` name (mode 0600, created exclusively), never a fixed
+    # one: a fixed path in world-writable /tmp could be pre-created by
+    # another local account and swapped before `sudo` runs it. The prefix
+    # still matches the onboarding sudoers rule's `/tmp/.honeypotshelf-*`.
+    make_temp = f"f=$(mktemp {_SCRIPT_TEMPLATE}) || exit 1; "
+    write_script = f"cat > \"$f\" <<'{marker}'\n{script}{marker}\n"
     if sudo_password:
         quoted_password = shlex.quote(sudo_password)
-        run = f"echo {quoted_password} | sudo -S -p '' bash {script_path}"
+        run = f"echo {quoted_password} | sudo -S -p '' bash \"$f\""
     else:
-        run = f"sudo -n bash {script_path}"
-    return f"{write_script}{run}; status=$?; rm -f {script_path}; exit $status"
+        run = 'sudo -n bash "$f"'
+    return f'{make_temp}{write_script}{run}; status=$?; rm -f "$f"; exit $status'

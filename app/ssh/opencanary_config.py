@@ -40,6 +40,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import posixpath
 import shlex
 from dataclasses import dataclass, field
 from typing import Any, Literal
@@ -431,39 +432,41 @@ def build_write_command(config: dict[str, Any]) -> str:
     docstring for why only these two services need explicit handling.
 
     Same temp-file-then-`sudo`-it shape `app.ssh.initialize.wrap_for_sudo`
-    documents in full: the config (and the small script applying it) is
-    first written to `/tmp` as the unprivileged login user, then run once
-    under `sudo -n`, falling back to a plain run for an already-root
-    connection — never a heredoc piped straight into `sudo`, which would
-    either lose its content (sudo failing before exec'ing the reader) or
-    fight a piped password for the same stdin.
+    documents in full: a small script (with the config inside it) is
+    written to a fresh `mktemp` file in `/tmp` as the unprivileged login
+    user, then run once under `sudo -n`, falling back to a plain run for an
+    already-root connection — never a heredoc piped straight into `sudo`,
+    which would either lose its content (sudo failing before exec'ing the
+    reader) or fight a piped password for the same stdin.
+
+    The config itself never sits in `/tmp` under a fixed name another local
+    account could pre-create: the script, running as root, writes it to a
+    temp file next to the real one and renames it into place (root-owned,
+    0644, so the read fallback and `app.ssh.facts` can still read it).
     """
     payload = json.dumps(config, indent=4)
     config_marker = "HONEYPOTSHELF_OPENCANARY_CONFIG"
-    config_path = "/tmp/.honeypotshelf-opencanary.conf"  # noqa: S108 - written then removed below
-    script_path = "/tmp/.honeypotshelf-opencanary-apply.sh"  # noqa: S108 - written then removed below
+    config_dir = shlex.quote(posixpath.dirname(OPENCANARY_CONFIG_PATH))
+    target = shlex.quote(OPENCANARY_CONFIG_PATH)
+    template = "/tmp/.honeypotshelf-opencanary-XXXXXXXX"  # noqa: S108 - mktemp, removed after
 
     service_lines = "systemctl enable --now smbd nmbd" if config.get("smb.enabled") else (
         "systemctl disable --now smbd nmbd"
     )
     script = (
-        f"set -e\n"
-        f"mv {shlex.quote(config_path)} {shlex.quote(OPENCANARY_CONFIG_PATH)}\n"
-        f"systemctl restart opencanary\n"
+        "set -e\n"
+        f"c=$(mktemp {config_dir}/.opencanary.conf.XXXXXXXX)\n"
+        "trap 'rm -f \"$c\"' EXIT\n"
+        f"cat > \"$c\" <<'{config_marker}'\n{payload}\n{config_marker}\n"
+        "chmod 0644 \"$c\"\n"
+        f"mv \"$c\" {target}\n"
+        "systemctl restart opencanary\n"
         f"{service_lines} || true\n"
     )
 
-    write_config = (
-        f"cat > {shlex.quote(config_path)} <<'{config_marker}'\n{payload}\n{config_marker}\n"
-    )
     script_marker = "HONEYPOTSHELF_OPENCANARY_APPLY"
-    write_script = (
-        f"cat > {shlex.quote(script_path)} <<'{script_marker}'\n{script}{script_marker}\n"
+    return (
+        f"f=$(mktemp {template}) || exit 1; "
+        f"cat > \"$f\" <<'{script_marker}'\n{script}{script_marker}\n"
+        'sudo -n bash "$f" 2>/dev/null || bash "$f"; status=$?; rm -f "$f"; exit $status'
     )
-
-    run = (
-        f"sudo -n bash {shlex.quote(script_path)} 2>/dev/null "
-        f"|| bash {shlex.quote(script_path)}"
-    )
-    cleanup = f"rm -f {shlex.quote(config_path)} {shlex.quote(script_path)}"
-    return f"{write_config}{write_script}{run}; status=$?; {cleanup}; exit $status"
