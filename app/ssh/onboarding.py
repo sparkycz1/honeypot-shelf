@@ -63,9 +63,9 @@ def build_sudoers_grant_command(username: str) -> str:
     `app.ssh.readonly.build_toggle_command`) and running this app's own
     generated scripts under `/tmp/.honeypotshelf-*` via `bash` (the OpenCanary
     module editor's "Apply" — `app.ssh.opencanary_config.
-    build_write_command` writes `/tmp/.honeypotshelf-opencanary-apply.sh`,
+    build_write_command` writes a `mktemp` `/tmp/.honeypotshelf-opencanary-*`,
     restarting `opencanary` and toggling `smbd`/`nmbd` to match, and
-    `app.ssh.initialize` writes `/tmp/.honeypotshelf-initialize.sh` the same
+    `app.ssh.initialize` writes `/tmp/.honeypotshelf-initialize-*` the same
     way, all in one script for exactly the same one-round-trip reasoning
     `app.ssh.updates.build_update_command` documents). Confirmed live that
     omitting either of these breaks that feature outright (`sudo: a

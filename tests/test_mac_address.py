@@ -80,7 +80,8 @@ def test_setting_an_address_writes_a_unit_that_acts_before_the_network() -> None
     # A read-only root would lose the unit at the very boot it is for.
     assert "!= overlay ] || exit 4" in command
     # Root when already root, sudo otherwise; the script never stays behind.
-    assert "sudo -n bash /tmp/.honeypotshelf-mac.sh" in command
+    assert command.startswith("f=$(mktemp /tmp/.honeypotshelf-mac-XXXXXXXX) || exit 1; ")
+    assert 'sudo -n bash "$f"' in command
     assert command.rstrip().endswith("exit $status")
 
 

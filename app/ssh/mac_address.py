@@ -33,7 +33,6 @@ clearing an address is refused while the overlay is active.
 from __future__ import annotations
 
 import re
-import shlex
 from dataclasses import dataclass
 
 from app.db.models.honeypot import Honeypot
@@ -186,14 +185,16 @@ def _as_root(script_lines: list[str]) -> str:
     `app.ssh.opencanary_config.build_write_command`: written to /tmp as
     the login user, run once under `sudo -n`, or directly when the
     connection is already root."""
-    script_path = "/tmp/.honeypotshelf-mac.sh"  # noqa: S108 - written then removed below
+    # A fresh `mktemp` name, never a fixed one another local account could
+    # pre-create in /tmp; it still matches the sudoers `/tmp/.honeypotshelf-*`.
+    template = "/tmp/.honeypotshelf-mac-XXXXXXXX"  # noqa: S108 - mktemp, removed after
     marker = "HONEYPOTSHELF_MAC_SCRIPT"
     body = "\n".join(["set -e", *script_lines]) + "\n"
-    quoted = shlex.quote(script_path)
     return (
-        f"cat > {quoted} <<'{marker}'\n{body}{marker}\n"
-        f"if [ \"$(id -u)\" = 0 ]; then bash {quoted}; else sudo -n bash {quoted}; fi; "
-        f"status=$?; rm -f {quoted}; exit $status"
+        f"f=$(mktemp {template}) || exit 1; "
+        f"cat > \"$f\" <<'{marker}'\n{body}{marker}\n"
+        'if [ "$(id -u)" = 0 ]; then bash "$f"; else sudo -n bash "$f"; fi; '
+        'status=$?; rm -f "$f"; exit $status'
     )
 
 
