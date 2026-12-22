@@ -8,7 +8,7 @@ Each setting is either:
   from this app's own origin at a fixed URL (`/branding/logo` /
   `/branding/favicon`, see `app.web.routes.branding`), never linked to
   directly. This app's CSP is deliberately strict (`img-src 'self'
-  data:;` — see `app.main.CONTENT_SECURITY_POLICY`, "no CDN" is a
+  data:;` — see `app.core.security_headers.CONTENT_SECURITY_POLICY`, "no CDN" is a
   documented stance, not an oversight), so a browser would just refuse to
   load a third-party image URL dropped straight into `<img src>`;
 - an already site-relative path (`/static/...`, `/branding/...`) or a

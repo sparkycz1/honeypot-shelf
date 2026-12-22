@@ -32,7 +32,11 @@ from app.ssh.client import open_connection
 from app.ssh.credentials import resolve_honeypot_credential
 from app.ssh.exceptions import SSHConnectionError
 from app.ssh.logs import LogAccessError, build_follow_command
-from app.web.routes.terminal_ws import _authenticate, _log_terminal_event
+from app.web.routes.terminal_ws import (
+    _authenticate,
+    _log_terminal_event,
+    wait_until_access_ends,
+)
 
 router = APIRouter()
 
@@ -116,11 +120,19 @@ async def follow_logs_websocket(websocket: WebSocket, honeypot_id: uuid.UUID) ->
         process = await conn.create_process(command, errors="replace")
         stream_task = asyncio.ensure_future(_stream(websocket, process.stdout))
         timeout_task = asyncio.ensure_future(asyncio.sleep(FOLLOW_MAX_SECONDS))
-        tasks = {stream_task, timeout_task, asyncio.ensure_future(_wait_for_disconnect(websocket))}
+        access_task = asyncio.ensure_future(wait_until_access_ends(websocket, honeypot_id))
+        tasks = {
+            stream_task,
+            timeout_task,
+            access_task,
+            asyncio.ensure_future(_wait_for_disconnect(websocket)),
+        }
         try:
             done, _pending = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
             if timeout_task in done:
                 end_reason = "Time limit reached — follow again to continue."
+            elif access_task in done:
+                end_reason = "Access to this honeypot has ended."
             elif stream_task in done:
                 end_reason = "The log stream ended."
         finally:

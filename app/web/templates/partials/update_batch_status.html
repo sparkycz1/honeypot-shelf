@@ -25,7 +25,7 @@
           <td>{{ strategy_label(request, run.strategy.value) }}</td>
           <td>
             {{ run_status_badge(request, run) }}
-            {% if run.error %}<div class="table-summary">{{ run.error }}</div>{% endif %}
+            {% if run.error %}<div class="table-summary">{{ message_text(request, run.error) }}</div>{% endif %}
           </td>
           <td>{{ run.finished_at | local_time('%Y-%m-%d %H:%M:%S %Z') if run.finished_at else '—' }}</td>
           <td><a href="/honeypots/{{ run.honeypot_id }}/updates/{{ run.id }}">{{ t(request, "partials.updates.details") }}</a></td>

@@ -189,7 +189,7 @@
 
   document.querySelectorAll("[data-map-viewport]").forEach(setUp);
 
-  // Same reasoning as monitoring-chart.js's own htmx:afterSwap listener —
+  // Same reasoning as monitoring-chart.js's own after-swap listener —
   // the Map page's live-refresh (map/index.html, data-live-fleet) swaps
   // this whole panel's DOM on every push/poll, so a freshly inserted
   // viewport needs setUp re-run on it, and zoom 1x (the base viewBox) means resetting
@@ -197,7 +197,7 @@
   // whatever the viewer had zoomed to) is an acceptable, simple choice —
   // the same one the Dashboard/Audit log's own live-refreshed tables
   // already make by fully re-rendering on every push.
-  document.body.addEventListener("htmx:afterSwap", (event) => {
+  document.body.addEventListener("htmx:after:settle", (event) => {
     const target = event.target;
     if (!(target instanceof Element)) return;
     target.querySelectorAll("[data-map-viewport]").forEach(setUp);

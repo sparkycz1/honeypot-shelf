@@ -35,11 +35,11 @@ from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import asyncssh
-from sqlalchemy import delete, func, or_, select
+from sqlalchemy import and_, delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.audit import log_event
+from app.audit import log_event, mark_purge
 from app.auth.scope import can_write_honeypot
 from app.core.app_settings import effective_event_retention_days, get_or_create_app_settings
 from app.core.config import get_settings
@@ -3066,12 +3066,11 @@ async def _purge_old_audit_log_entries() -> None:
     interval of its own (only *how many days to keep* is configurable, on the
     Settings page).
 
-    Only ever deletes from the oldest end (`created_at < cutoff`), never
-    from the middle — the hash chain's tip (`AuditChainState.last_hash`)
-    always reflects the newest entry regardless of what's pruned from the
-    beginning, so this can never invalidate `app.audit.verify_chain` for
-    the entries that remain (see the Architecture wiki page). Skipped
-    entirely when retention is unset (`None` = keep forever, the default).
+    Only ever deletes from the oldest end, never from the middle, and notes
+    where it cut (`app.audit.mark_purge`) — so this can never invalidate
+    `app.audit.verify_chain` for the entries that remain (see the
+    Architecture wiki page). Skipped entirely when retention is unset
+    (`None` = keep forever).
     """
     async with db_session.AsyncSessionLocal() as session:
         app_settings = await get_or_create_app_settings(session)
@@ -3080,8 +3079,15 @@ async def _purge_old_audit_log_entries() -> None:
             return
 
         cutoff = datetime.now(UTC) - timedelta(days=retention_days)
+        # Up to a place in the chain, not a moment: two entries written at
+        # the same time can carry their timestamps the other way round, and
+        # deleting by time alone would then leave a hole.
+        last = await mark_purge(session, cutoff)
+        expired = and_(AuditLogEntry.sequence.is_(None), AuditLogEntry.created_at < cutoff)
+        if last is not None:
+            expired = or_(expired, AuditLogEntry.sequence <= last)
         deleted_count = await _delete_in_batches(
-            session, AuditLogEntry, AuditLogEntry.created_at, (AuditLogEntry.created_at < cutoff,)
+            session, AuditLogEntry, AuditLogEntry.created_at, (expired,)
         )
         if not deleted_count:
             return

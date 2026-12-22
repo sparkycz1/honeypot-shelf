@@ -15,7 +15,7 @@
   <div
     id="map-content"
     hx-get="/map/panel"
-    hx-trigger="every 60s, live-activity from:body"
+    hx-trigger="every 60s, live-activity from:body throttle:5s"
     hx-swap="innerHTML"
     data-quiet-swap
   >

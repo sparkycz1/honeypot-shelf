@@ -32,7 +32,10 @@ from app.db.session import get_db
 
 CSRF_COOKIE_NAME = "csrftoken"
 CSRF_FORM_FIELD = "csrf_token"
-_COOKIE_MAX_AGE_SECONDS = 60 * 60 * 8
+# As long as a session can last by default (`session_policy`). It used to be
+# 8 hours, shorter than the 12-hour idle timeout: a page left open past
+# that rejected its next form or button although the user was signed in.
+_COOKIE_MAX_AGE_SECONDS = 60 * 60 * 24 * 30
 
 
 def get_or_create_csrf_token(request: Request) -> tuple[str, str | None]:
@@ -75,7 +78,9 @@ async def verify_csrf(request: Request, db: AsyncSession = Depends(get_db)) -> N
     if (
         not cookie_token
         or not form_token
-        or not secrets.compare_digest(str(form_token), cookie_token)
+        # Bytes, not str: `compare_digest` raises on non-ASCII text, which
+        # would turn a garbage token into a 500 instead of a 403.
+        or not secrets.compare_digest(str(form_token).encode(), cookie_token.encode())
     ):
         # Imported lazily: app.audit -> app.db.session -> app.core.config
         # would otherwise be a real import-time cycle with app.core.csrf

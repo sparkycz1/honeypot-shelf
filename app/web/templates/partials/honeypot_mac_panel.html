@@ -6,7 +6,7 @@
 <p class="hint">{{ t(request, "mac.hint") }}</p>
 
 {% if error %}
-  <div class="alert alert-error"><p>{{ error }}</p></div>
+  <div class="alert alert-error"><p>{{ message_text(request, error) }}</p></div>
 {% endif %}
 {% if saved == 'set' %}
   <div class="alert alert-ok">

@@ -14,6 +14,7 @@ from fastapi import FastAPI, Request, Response
 from fastapi.openapi.utils import get_openapi
 from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.middleware.gzip import GZipMiddleware
 from starlette.middleware.sessions import SessionMiddleware
 
 from app.auth.middleware import require_auth
@@ -22,6 +23,7 @@ from app.core.config import get_settings
 from app.core.logging import configure_logging
 from app.core.proxy_headers import ProxyHeadersMiddleware
 from app.core.security import decrypt_secret
+from app.core.security_headers import SecurityHeadersMiddleware
 from app.core.version import APP_VERSION
 from app.db.models.app_settings import VpnProvider
 from app.db.session import AsyncSessionLocal
@@ -87,20 +89,6 @@ register_builtin_actions()
 
 BASE_DIR = Path(__file__).resolve().parent
 STATIC_DIR = BASE_DIR / "web" / "static"
-
-# Strict CSP: no inline scripts/styles, no external CDN (htmx and Swagger UI
-# are both vendored locally). See wiki/Architecture.md.
-CONTENT_SECURITY_POLICY = (
-    "default-src 'self'; "
-    "script-src 'self'; "
-    "style-src 'self'; "
-    "img-src 'self' data:; "
-    "connect-src 'self'; "
-    "object-src 'none'; "
-    "base-uri 'none'; "
-    "frame-ancestors 'none'; "
-    "form-action 'self'"
-)
 
 
 def _custom_openapi(app: FastAPI) -> dict[str, Any]:
@@ -227,7 +215,15 @@ def create_app() -> FastAPI:
     )
     app.openapi = lambda: _custom_openapi(app)  # type: ignore[method-assign]
 
-    app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
+    # Compressed here, not only in the bundled Caddy: many deployments sit
+    # behind a proxy that doesn't compress. Static files only — compressing a
+    # page that holds both the CSRF token and text from the URL would open it
+    # to the BREACH attack.
+    app.mount(
+        "/static",
+        GZipMiddleware(StaticFiles(directory=str(STATIC_DIR)), minimum_size=1024),
+        name="static",
+    )
 
     # Registered first so it ends up outermost (see the `require_auth`
     # comment below for why registration order maps to layering here) —
@@ -255,7 +251,7 @@ def create_app() -> FastAPI:
         max_age=600,
     )
 
-    # Registered before `security_headers` below so that middleware ends up
+    # Registered before `SecurityHeadersMiddleware` below so that middleware ends up
     # *outermost* (Starlette wraps middleware in reverse registration order)
     # — meaning it still gets to add CSP/etc. headers to a response
     # `require_auth` returns directly (a redirect to /login), not just to
@@ -266,33 +262,7 @@ def create_app() -> FastAPI:
     ) -> Response:
         return await require_auth(request, call_next)
 
-    @app.middleware("http")
-    async def security_headers(
-        request: Request, call_next: Callable[[Request], Awaitable[Response]]
-    ) -> Response:
-        response = await call_next(request)
-        response.headers["X-Content-Type-Options"] = "nosniff"
-        response.headers["X-Frame-Options"] = "DENY"
-        response.headers["Referrer-Policy"] = "no-referrer"
-        response.headers["Content-Security-Policy"] = CONTENT_SECURITY_POLICY
-        response.headers["Permissions-Policy"] = "geolocation=(), microphone=(), camera=()"
-        # Severs `window.opener` for any cross-origin page this app opens
-        # or is opened by (e.g. an OIDC provider's popup/redirect chain).
-        response.headers["Cross-Origin-Opener-Policy"] = "same-origin"
-        if settings.is_production:
-            response.headers["Strict-Transport-Security"] = "max-age=63072000; includeSubDomains"
-        if request.url.path.startswith("/static/"):
-            # Templates link every CSS/JS file as `static_url(...)` —
-            # `?v=<content hash>` — so a versioned URL can never change
-            # content and may be cached for good; anything else must be
-            # revalidated (cheap: an ETag 304), or a browser keeps a stale
-            # stylesheet or script across upgrades.
-            response.headers["Cache-Control"] = (
-                "public, max-age=31536000, immutable"
-                if request.query_params.get("v")
-                else "no-cache"
-            )
-        return response
+    app.add_middleware(SecurityHeadersMiddleware, hsts=settings.is_production)
 
     app.include_router(api_docs.router)
     app.include_router(auth.router)

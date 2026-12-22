@@ -43,7 +43,7 @@
   <div
     id="dashboard-content"
     hx-get="/dashboard/panel"
-    hx-trigger="every 30s, live-status from:body, live-activity from:body"
+    hx-trigger="every 30s, live-status from:body throttle:5s, live-activity from:body throttle:5s"
     hx-swap="innerHTML"
     data-quiet-swap
   >

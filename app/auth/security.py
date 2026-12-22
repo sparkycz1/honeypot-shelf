@@ -8,7 +8,12 @@ recovery code is functionally a backup password, so it's hashed the same way.
 
 from __future__ import annotations
 
+import asyncio
+import os
 import re
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
+from functools import lru_cache
 
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerifyMismatchError
@@ -34,6 +39,42 @@ def verify_password(password_hash: str, password: str) -> bool:
         return _hasher.verify(password_hash, password)
     except (VerifyMismatchError, InvalidHashError):
         return False
+
+
+# Argon2 gets threads of its own. The default pool (`asyncio.to_thread`) is
+# also where requests wait for a honeypot's answer, minutes at a time: a few
+# of those would leave nobody able to sign in. Few threads, because each
+# check also takes tens of megabytes of memory.
+_hashing_pool = ThreadPoolExecutor(
+    max_workers=min(4, os.cpu_count() or 1), thread_name_prefix="argon2"
+)
+
+
+async def _in_hashing_pool[T](work: Callable[[], T]) -> T:
+    return await asyncio.get_running_loop().run_in_executor(_hashing_pool, work)
+
+
+async def verify_password_async(password_hash: str, password: str) -> bool:
+    """`verify_password` off the event loop: one Argon2 check takes tens of
+    milliseconds of CPU, during which no other request would be served."""
+    return await _in_hashing_pool(lambda: verify_password(password_hash, password))
+
+
+async def hash_password_async(password: str) -> str:
+    """`hash_password` off the event loop, same reason."""
+    return await _in_hashing_pool(lambda: hash_password(password))
+
+
+@lru_cache(maxsize=1)
+def _decoy_hash() -> str:
+    return hash_password("not a real account")
+
+
+async def spend_password_check(password: str) -> None:
+    """Take as long as checking a real password, for a login that has
+    nothing to check (no such account, or a disabled one) — answering at
+    once would tell a stranger which usernames exist."""
+    await _in_hashing_pool(lambda: verify_password(_decoy_hash(), password))
 
 
 def needs_rehash(password_hash: str) -> bool:

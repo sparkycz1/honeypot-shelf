@@ -22,10 +22,10 @@
         <div class="alert alert-ok"><p>{{ t(request, "backup.full.restored") }}</p></div>
       {% endif %}
       {% if oidc_error %}
-        <div class="alert alert-error"><p>{{ oidc_error }}</p></div>
+        <div class="alert alert-error"><p>{{ message_text(request, oidc_error) }}</p></div>
       {% endif %}
       {% if error %}
-        <div class="alert alert-error"><p>{{ error }}</p></div>
+        <div class="alert alert-error"><p>{{ message_text(request, error) }}</p></div>
       {% endif %}
 
       {# Step one of two: just the account, no password field here — see

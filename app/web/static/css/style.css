@@ -1769,9 +1769,9 @@ hr { border: none; border-top: 1px solid var(--color-border); margin: var(--spac
    live_updates.py) just swapped in — otherwise a background refresh is
    silent and easy to miss entirely, which was the literal complaint this
    was written for ("I click something and then wait, with nothing telling
-   me it's working"). Global, not per-element: htmx adds `.htmx-request` to
-   the triggering element and `.htmx-settling` to freshly swapped content
-   automatically, with no `hx-indicator` needed anywhere. */
+   me it's working"). htmx adds `.htmx-request` to the triggering element
+   automatically, with no `hx-indicator` needed anywhere; the flash is
+   added by quiet-swap.js. */
 
 @keyframes spin { to { transform: rotate(360deg); } }
 
@@ -1806,23 +1806,38 @@ a.htmx-request, .link-button.htmx-request { opacity: 0.6; cursor: progress; }
   .button.htmx-request::after { animation: none; }
 }
 
-/* Freshly swapped-in content flashes from a faint accent tint back to
-   transparent. `.htmx-settling` is only present for one animation frame by
-   default — every polling/live-push panel's own `hx-swap` adds a
-   `settle:600ms` modifier (see e.g. partials/machine_status.html) so this
-   animation has time to actually play instead of being cut off instantly. */
+/* A self-refreshing panel (`data-flash-swap`) whose text really changed
+   flashes from a faint accent tint back to transparent — see
+   quiet-swap.js, which adds this class for as long as the animation
+   takes. */
 @keyframes flash-update {
   from { background-color: color-mix(in srgb, var(--color-accent) 16%, transparent); }
   to { background-color: transparent; }
 }
-.htmx-settling { animation: flash-update 900ms ease-out; }
-/* A whole-page panel refreshing itself is not news worth tinting the
-   entire page for (see quiet-swap.js). */
-[data-quiet-swap].htmx-settling { animation: none; }
+.swap-flash { animation: flash-update 900ms ease-out; }
 
 @media (prefers-reduced-motion: reduce) {
-  .htmx-settling { animation: none; }
+  .swap-flash { animation: none; }
 }
+
+/* "That did not work" for a failed click — see request-errors.js. A
+   popover only to be above an open modal, so the modal look of
+   `[popover]` further up is undone here. */
+.request-error {
+  position: fixed;
+  inset: auto var(--space-4) var(--space-4) auto;
+  width: auto;
+  max-width: min(28rem, calc(100vw - 2 * var(--space-4)));
+  max-height: none;
+  margin: 0;
+  padding: var(--space-3) var(--space-4) var(--space-3) 2.25rem;
+  border: 1px solid var(--color-danger);
+  background: color-mix(in srgb, var(--color-danger) 12%, var(--color-surface));
+  color: var(--color-text);
+  box-shadow: var(--shadow-md);
+}
+.request-error::backdrop { background: none; }
+.request-error .link-button { margin-top: var(--space-2); text-decoration: underline; }
 
 /* Map page's world outline — a real (if label-free) coastline traced
    from Natural Earth data, see app.services.geoip_display.WORLD_LAND_
@@ -2249,11 +2264,6 @@ th[data-sort][aria-sort="descending"]::after { content: " \2193"; color: var(--c
   box-shadow: 0 8px 24px rgb(0 0 0 / 0.25);
 }
 .combo-list[hidden] { display: none; }
-/* No "freshly updated" tint here (`.htmx-settling`, further up): that
-   animation fades the background to transparent, and on this scrolling
-   box the browser then leaves it transparent — the page shows through the
-   open list. Options arriving are not news anyway. */
-.combo-list.htmx-settling { animation: none; }
 .combo-option {
   display: flex;
   justify-content: space-between;

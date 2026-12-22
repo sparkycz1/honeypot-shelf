@@ -127,7 +127,7 @@ class FakeRedis:
         self._counters[key] = self._counters.get(key, 0) + 1
         return self._counters[key]
 
-    async def expire(self, key: str, seconds: int) -> bool:
+    async def expire(self, key: str, seconds: int, *, nx: bool = False) -> bool:
         return True
 
 

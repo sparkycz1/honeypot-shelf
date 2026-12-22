@@ -13,11 +13,12 @@
 {% macro render(request, honeypot, package_counts, held_count, oob=False, poll=False) %}
 <div
   id="packages-summary"
-  {% if oob %}hx-swap-oob="true"{% endif %}
+  {% if oob %}hx-swap-oob="innerHTML"{% endif %}
   {% if poll %}
   hx-get="/honeypots/{{ honeypot.id }}/packages-summary-panel"
   hx-trigger="every 60s, live-packages from:body"
-  hx-swap="innerHTML settle:600ms"
+  hx-swap="innerHTML"
+  data-flash-swap
   {% endif %}
 >
   {% include "partials/_packages_summary_inner.html" %}

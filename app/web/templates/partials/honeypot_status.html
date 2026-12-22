@@ -2,7 +2,8 @@
   id="honeypot-status"
   hx-get="/honeypots/{{ honeypot.id }}/status-panel"
   hx-trigger="every 60s, live-status from:body"
-  hx-swap="outerHTML settle:600ms"
+  hx-swap="outerHTML"
+  data-flash-swap
 >
   {% from "partials/_liveness.html" import liveness_badges %}
   {{ liveness_badges(request, honeypot) }}

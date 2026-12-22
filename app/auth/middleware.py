@@ -83,6 +83,7 @@ _PUBLIC_PREFIXES = ("/static/", "/api/", "/branding/")
 # itself needs, the container health check, and honeypot self-registration
 # (machine-to-machine, token-authenticated, typically from networks an
 # operator never signs in from).
+_SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 _NETWORK_EXEMPT_PATHS = frozenset({"/healthz", "/api/inform"})
 _NETWORK_EXEMPT_PREFIXES = ("/static/", "/branding/")
 
@@ -98,6 +99,18 @@ async def _network_allowed(request: Request) -> bool:
     return policy.allows_ip(client_ip(request))
 
 
+def _is_foreign_write(request: Request) -> bool:
+    """A state-changing request the browser itself says another site
+    started. A second lock next to the CSRF token (`app.core.csrf`): it also
+    holds against a neighbouring subdomain, which could plant its own
+    CSRF cookie. A client that sends no `Sec-Fetch-Site` (a script, an old
+    browser) is left to the token check alone; `/api/` authenticates with a
+    bearer token no other site can make a browser send."""
+    if request.method in _SAFE_METHODS or request.url.path.startswith("/api/"):
+        return False
+    return request.headers.get("sec-fetch-site") in ("cross-site", "same-site")
+
+
 def _is_public(path: str) -> bool:
     return path in _PUBLIC_PATHS or path.startswith(_PUBLIC_PREFIXES)
 
@@ -106,13 +119,16 @@ def _redirect_to_login(request: Request) -> Response:
     next_path = request.url.path
     if request.url.query:
         next_path += f"?{request.url.query}"
-    login_url = f"/login?next={quote(next_path, safe='')}"
+    return _redirect(request, f"/login?next={quote(next_path, safe='')}")
+
+
+def _redirect(request: Request, url: str) -> Response:
     if request.headers.get("HX-Request") == "true":
         # A plain redirect response to an htmx-driven request gets its HTML
         # swapped into whatever element made the request, not navigated.
         # HX-Redirect tells htmx to navigate the whole page instead.
-        return Response(status_code=status.HTTP_200_OK, headers={"HX-Redirect": login_url})
-    return RedirectResponse(url=login_url, status_code=status.HTTP_303_SEE_OTHER)
+        return Response(status_code=status.HTTP_200_OK, headers={"HX-Redirect": url})
+    return RedirectResponse(url=url, status_code=status.HTTP_303_SEE_OTHER)
 
 
 async def require_auth(
@@ -148,6 +164,13 @@ async def require_auth(
             )
         return blocked
 
+    if _is_foreign_write(request):
+        return Response(
+            "Requests started by another site are not accepted.",
+            status_code=status.HTTP_403_FORBIDDEN,
+            media_type="text/plain; charset=utf-8",
+        )
+
     if not _is_public(request.url.path):
         session = None
         raw_token = request.cookies.get(SESSION_COOKIE_NAME)
@@ -179,9 +202,7 @@ async def require_auth(
                     status_code=status.HTTP_403_FORBIDDEN,
                 )
             else:
-                response = RedirectResponse(
-                    url=PASSWORD_CHANGE_PATH, status_code=status.HTTP_303_SEE_OTHER
-                )
+                response = _redirect(request, PASSWORD_CHANGE_PATH)
             if new_csrf_cookie:
                 set_csrf_cookie(response, new_csrf_cookie)
             return response

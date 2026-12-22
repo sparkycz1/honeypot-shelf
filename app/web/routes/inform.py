@@ -29,8 +29,9 @@ import secrets
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.audit import log_event
+from app.audit import client_ip, log_event
 from app.auth.api_tokens import get_valid_api_token
+from app.auth.rate_limit import check_rate_limit
 from app.core.config import get_settings
 from app.db.models.audit_log import AuditOutcome
 from app.db.models.pending_honeypot import PendingHoneypot
@@ -39,11 +40,15 @@ from app.schemas.inform import InformPayload
 
 router = APIRouter(prefix="/api")
 
+_REJECTED_LIMIT = 30
+_REJECTED_WINDOW_SECONDS = 300
+
 
 async def _verify_inform_token(request: Request, db: AsyncSession = Depends(get_db)) -> None:
     provided = request.headers.get("Authorization", "")
     expected = f"Bearer {get_settings().inform_token.get_secret_value()}"
-    if secrets.compare_digest(provided, expected):
+    # Bytes, not str: `compare_digest` raises on non-ASCII text.
+    if secrets.compare_digest(provided.encode(), expected.encode()):
         return
 
     if provided.startswith("Bearer "):
@@ -57,6 +62,19 @@ async def _verify_inform_token(request: Request, db: AsyncSession = Depends(get_
             and token.user.can_write()
         ):
             return
+
+    # Anyone can reach this endpoint, and every refusal is an audit entry:
+    # past the limit, refuse without writing one, so a flood of bad tokens
+    # can't bury the audit log.
+    if not await check_rate_limit(
+        request.app.state.redis,
+        f"rate_limit:inform:{client_ip(request) or 'unknown'}",
+        limit=_REJECTED_LIMIT,
+        window_seconds=_REJECTED_WINDOW_SECONDS,
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail="Too many attempts."
+        )
 
     await log_event(
         db,

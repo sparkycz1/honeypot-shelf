@@ -21,6 +21,8 @@ from typing import Any
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.scope import honeypots_visible_to
+from app.core.config import get_settings
+from app.core.timezones import zone
 from app.db.models.honeypot import Honeypot
 from app.db.models.user import User
 
@@ -50,12 +52,17 @@ def serial_of(honeypot: Any) -> str | None:
     return serial
 
 
+def _today() -> date:
+    """Today where the deployment is (`TZ`), not where the container is."""
+    return datetime.now(zone(get_settings().tz)).date()
+
+
 def warranty_days_left(honeypot: Any, today: date | None = None) -> int | None:
     """Days until the warranty ends (negative once it has); None when no
     end is recorded or the honeypot is virtual."""
     if not applies(honeypot) or honeypot.warranty_until is None:
         return None
-    return int((honeypot.warranty_until - (today or datetime.now().date())).days)
+    return int((honeypot.warranty_until - (today or _today())).days)
 
 
 def parse_date(value: str, label: str) -> date | None:
@@ -129,7 +136,7 @@ async def inventory(db: AsyncSession, user: User) -> list[InventoryRow]:
         .order_by(Honeypot.name)
         .limit(_MAX_LISTED)
     )
-    today = datetime.now().date()
+    today = _today()
     rows = [InventoryRow(h, warranty_days_left(h, today)) for h in result.scalars().all()]
     rows.sort(key=lambda r: (r.days_left is None, r.days_left or 0, r.honeypot.name.lower()))
     return rows

@@ -21,7 +21,7 @@
       <h2>{{ t(request, "auth.totp_challenge.heading") }}</h2>
 
       {% if error %}
-        <div class="alert alert-error"><p>{{ error }}</p></div>
+        <div class="alert alert-error"><p>{{ message_text(request, error) }}</p></div>
       {% endif %}
 
       {% if show_totp_form %}

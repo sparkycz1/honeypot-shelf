@@ -17,8 +17,10 @@ from app.web.routes import branding as branding_routes
 @pytest.fixture(autouse=True)
 def _clear_remote_cache():
     branding_routes._remote_cache.clear()
+    branding_routes._retry_at.clear()
     yield
     branding_routes._remote_cache.clear()
+    branding_routes._retry_at.clear()
 
 
 class _FakeSettings:
@@ -159,6 +161,12 @@ async def test_remote_fetch_failure_404s_and_does_not_retry_every_request(monkey
         assert exc_info.value.status_code == 404  # type: ignore[attr-defined]
 
     assert len(calls) == 1
+
+    # Some minutes later it is tried again, without a restart.
+    monkeypatch.setattr(branding_routes, "_retry_at", {})
+    with pytest.raises(Exception):  # noqa: B017 - the same 404
+        await branding_routes.branding_logo()
+    assert len(calls) == 2
 
 
 async def test_remote_fetch_larger_than_cap_is_rejected(monkeypatch):
