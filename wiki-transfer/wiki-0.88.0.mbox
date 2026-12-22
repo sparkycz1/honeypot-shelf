@@ -1,0 +1,176 @@
+From 9ffcd7ead8334ff10ea502503b5469a5cfa67133 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 18:53:24 +0000
+Subject: [PATCH] 0.88.0: htmx 4, one-time codes, request origin, audit log
+ after retention, error texts
+
+---
+ Architecture.md        | 15 +++++++++++++--
+ Audit-Log.md           |  6 ++++++
+ Authentication-RBAC.md | 12 ++++++++++++
+ Development.md         | 22 ++++++++++++++++++++++
+ Honeypot-Management.md |  7 +++++--
+ REST-API.md            |  6 +++++-
+ 6 files changed, 63 insertions(+), 5 deletions(-)
+
+diff --git a/Architecture.md b/Architecture.md
+index 1faf6ce..ed55c58 100644
+--- a/Architecture.md
++++ b/Architecture.md
+@@ -23,7 +23,7 @@ a long single document doesn't get harder to search as this app grows:
+ |---|---|---|
+ | Language | Python 3.15 (image `python:3.15.3-slim`, pinned by digest) | fuzzing (Atheris) still runs on 3.14 until Atheris ships 3.15 wheels |
+ | Web framework | FastAPI | async, OpenAPI schema for free |
+-| Templates / UI | Jinja2 + [htmx](https://htmx.org) 2.0.11 (vendored locally) | no SPA build, no CDN; Swagger UI 5.36.0 and xterm.js 6.0.0 vendored the same way |
++| Templates / UI | Jinja2 + [htmx](https://htmx.org) 4.0.2 (vendored locally) | no SPA build, no CDN; Swagger UI 5.36.0 and xterm.js 6.0.0 vendored the same way |
+ | Database | PostgreSQL 18 (`postgres:18.7`), or TimescaleDB 2.32.3 on it, or your own PostgreSQL | via `asyncpg` + SQLAlchemy 2.1 (async); picked with [Compose profiles](Installation#-what-runs-compose-profiles) |
+ | Migrations | Alembic | async engine |
+ | Task queue / broker | Redis (`redis:8.12.2`) | broker + result backend for [Celery](https://docs.celeryq.dev/); also backs the login rate limiter |
+@@ -163,10 +163,21 @@ project's own wiki for the exhaustive version. Specifically:
+ - **Headers**: CSP, `X-Frame-Options: DENY`, `Referrer-Policy:
+   no-referrer`, `Permissions-Policy`, `Cross-Origin-Opener-Policy:
+   same-origin` (severs `window.opener` across an OIDC redirect chain),
+-  HSTS in production. CSS/JS are linked as `static_url(...)` —
++  `Cross-Origin-Resource-Policy: same-origin`, HSTS in production
++  (`app.core.security_headers`). Every page is sent with
++  `Cache-Control: no-store`, so nothing stays in the browser after signing
++  out. Only `/static/` is compressed: compressing a page that holds a CSRF
++  token would invite the BREACH attack. CSS/JS are linked as `static_url(...)` —
+   `/static/...?v=<content hash>` — and served `immutable`; a bare
+   `/static/` URL must revalidate, so an upgrade never pairs new HTML with
+   a stale stylesheet or script.
++- **Requests from other sites**: next to the CSRF token, a write the
++  browser marks as started by another site or subdomain
++  (`Sec-Fetch-Site`) is refused with a 403. `/api/` is exempt: it needs a
++  bearer token no other site can make a browser send.
++- **Open terminals and followed logs** re-check the account every 30
++  seconds and close once it is signed out, deactivated or may no longer
++  write to that honeypot.
+ - **WebSockets** (terminal, Logs' live follow, Initialize, live updates) authenticate by hand
+   (`app.auth.middleware` doesn't run for them) and refuse a handshake
+   whose `Origin` names another host (`app.auth.websocket_origin`) — the
+diff --git a/Audit-Log.md b/Audit-Log.md
+index 9f298a8..3f11f4a 100644
+--- a/Audit-Log.md
++++ b/Audit-Log.md
+@@ -65,6 +65,12 @@ two concurrent entries can never both link to the same previous hash.
+ reports the first broken link, if any — a proactive integrity check,
+ not something that only fires when someone goes looking.
+ 
++The daily purge notes the last entry it removes and that entry's hash
++(`AuditChainState.purged_sequence`/`purged_hash`), and the oldest entry
++left must continue from exactly there. So a log shortened by retention
++verifies fine, while entries somebody deleted from its beginning are
++reported.
++
+ Logging commits independently of whatever the caller is doing, *after*
+ its own commit — a failed audit write can never roll back the action it
+ describes, and a rejected/blocked action still gets its own record even
+diff --git a/Authentication-RBAC.md b/Authentication-RBAC.md
+index 6d1b108..00b16f1 100644
+--- a/Authentication-RBAC.md
++++ b/Authentication-RBAC.md
+@@ -63,6 +63,15 @@ simplification: **no per-role mandatory TOTP** (there are no roles) —
+ TOTP/passkeys are purely self-service; a fleet-wide "require 2FA"
+ toggle would live on `AppSettings` instead.
+ 
++- **Codes work once.** An authenticator code, or any older one, is refused
++  after it was used (`User.totp_last_step`); so is a recovery code.
++- **Changing your own password** signs out your other sessions, including
++  those you opened as another user.
++- **The sign-in form** takes as long for an unknown name as for a wrong
++  password, so it doesn't reveal which accounts exist.
++- A session's "last seen" and its sliding expiry are written at most once a
++  minute, not on every request.
++
+ A token can be narrowed when it is created (never widened, and not changed
+ later — revoke and create a new one):
+ 
+@@ -181,6 +190,9 @@ closing a `su` shell — falling back to an ordinary logout only if that
+ return cookie is missing/expired or the original session no longer
+ validates.
+ 
++The borrowed session ends as soon as that superadmin is deactivated,
++demoted, deleted or changes their password.
++
+ Guardrails: can't impersonate yourself, can't impersonate a disabled
+ account, can't impersonate another superadmin (no chains). Every start/
+ stop is its own audit log entry naming both accounts; actions taken
+diff --git a/Development.md b/Development.md
+index 828a9fe..a2663f8 100644
+--- a/Development.md
++++ b/Development.md
+@@ -195,6 +195,28 @@ retention purge goes through `jobs._delete_in_batches` (oldest first,
+ 4. Add the equivalent i18n keys to **every** `app/i18n/locales/*.json`
+    file if the page has user-facing strings going through `t()`.
+ 
++## Working with htmx 4
++
++Most examples online are for htmx 2. What differs here:
++
++| In htmx 2 | In htmx 4 |
++|---|---|
++| `htmx:afterSwap`, on the swapped element | `htmx:after:settle`, on the swapped element |
++| `htmx:beforeSwap` | `htmx:before:swap`, on the element that made the request; targets are in `detail.tasks` |
++| attributes are inherited | only with `:inherited`, e.g. `hx-target:inherited` |
++| a new request replaces the running one | it waits; `hx-sync="replace"` for search boxes |
++
++The settings are in `base.html`. debcontrol is still on htmx 2, so
++`htmx-events.js` repeats the events the shared `monitoring-chart.js` needs
++under their old names.
++
++## Error texts
++
++Validation and background jobs write their errors in English, because the
++API and the audit log use them too. A page translates them when it shows
++them: `{{ message_text(request, error) }}`. A new one needs a `message.*`
++key in every locale file; `tests/test_messages.py` checks it.
++
+ ## Adding a new i18n string
+ 
+ Wrap it in `{{ t(request, "area.key") }}` in the template, then add
+diff --git a/Honeypot-Management.md b/Honeypot-Management.md
+index 8fa6ff5..c58245a 100644
+--- a/Honeypot-Management.md
++++ b/Honeypot-Management.md
+@@ -603,8 +603,11 @@ happened.
+   Dashboard, Map, Audit log and Companies panels are marked
+   `data-quiet-swap`: `quiet-swap.js` drops a response identical to the
+   previous one instead of swapping it in, and such a swap is never
+-  tinted. Small panels (a status badge, the update panel) still flash
+-  briefly when they change.
++  tinted. Small panels (a status badge, the update panel) are marked
++  `data-flash-swap`: the same, plus a brief highlight when their text
++  changed.
++- **A click that fails says so** in the corner of the page
++  (`request-errors.js`). Background refreshes stay silent and try again.
+ - **The honeypot list's bulk bar** shows once a row is ticked
+   (`bulk-select.js`, `data-bulk-bar`), with Restart / Shut down / Delete
+   set apart. Under 760 px the table becomes one card per honeypot — CSS
+diff --git a/REST-API.md b/REST-API.md
+index 726343d..05e57c3 100644
+--- a/REST-API.md
++++ b/REST-API.md
+@@ -108,7 +108,7 @@ curl -H "$AUTH" -H "Content-Type: application/json" -X POST "$API/maintenance-wi
+ | `GET` | `/api/v1/honeypots/package-search?q=` | Which honeypots have a package installed (`pkg_source`: apt, flatpak, snap) |
+ | `GET` | `/api/v1/honeypots/config/export` | Export honeypots (structure only, no secrets) |
+ | `POST` | `/api/v1/honeypots/config/import` | Import that export |
+-| `GET` | `/api/v1/honeypots/pending` | Honeypots waiting for review after [self-registration](#-self-registration-post-apiinform) |
++| `GET` | `/api/v1/honeypots/pending` | Honeypots waiting for review after [self-registration](#-self-registration-post-apiinform). Needs write access: a read-only account or token gets 403 (since 0.88.0) |
+ | `POST` | `/api/v1/honeypots/pending/{id}/dismiss` | Dismiss one |
+ | `GET` | `/api/v1/honeypots/{id}/timeline` | The History tab: notes, update runs, outages, audited actions |
+ | `POST` | `/api/v1/honeypots/{id}/notes` | Add a note |
+@@ -293,6 +293,10 @@ type its address in. It shows up at the top of the **Honeypots** page, under *Pe
+ nothing is trusted, and adding it still goes through the normal form and
+ the host-key check.
+ 
++> [!NOTE]
++> After 30 rejected calls in 5 minutes an address gets `429` instead of
++> `401`, and those are not written to the audit log.
++
+ ```bash
+ curl -X POST https://shelf.example.com/api/inform \
+      -H "Authorization: Bearer $INFORM_TOKEN" -H "Content-Type: application/json" \
+-- 
+2.43.0
+
