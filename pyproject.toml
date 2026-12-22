@@ -1,6 +1,6 @@
 [project]
 name = "honeypot-shelf"
-version = "0.88.0"
+version = "0.88.1"
 description = "Management and monitoring overview for a fleet of OpenCanary honeypots, across multiple companies"
 readme = "README.md"
 requires-python = ">=3.14"
@@ -86,7 +86,6 @@ dev = [
     "types-authlib>=1.9.12.20261220",
     "types-croniter>=8.0.1.20261222",
     "types-ldap3>=2.9.13.20261220",
-    "types-qrcode>=8.3.0.20261218",
     "pyyaml>=6.0.5",
     "types-pyyaml>=6.0.12.20261220",
 ]
@@ -180,6 +179,12 @@ ignore_missing_imports = true
 # asyncpg ships no type information either; it is used directly only in
 # app/db/timescale.py (the extension update needs a bare connection).
 module = ["asyncpg", "asyncpg.*"]
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+# qrcode ships no type information. Its stub package (types-qrcode) drags in
+# Pillow, which nothing here uses, and with it Pillow's security advisories.
+module = ["qrcode", "qrcode.*"]
 ignore_missing_imports = true
 
 [[tool.mypy.overrides]]
