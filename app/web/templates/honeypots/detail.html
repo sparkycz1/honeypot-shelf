@@ -197,7 +197,8 @@
     id="facts-panel"
     hx-get="/honeypots/{{ honeypot.id }}/facts-panel"
     hx-trigger="every 60s, live-facts from:body"
-    hx-swap="innerHTML settle:600ms"
+    hx-swap="innerHTML"
+    data-flash-swap
   >
     {% include "partials/honeypot_facts.html" %}
   </section>

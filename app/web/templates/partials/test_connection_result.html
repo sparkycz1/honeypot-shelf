@@ -1,6 +1,6 @@
 {% if error %}
   <div class="alert alert-error">
-    <p>{{ t(request, "partials.test_connection.failed") }} {{ error }}</p>
+    <p>{{ t(request, "partials.test_connection.failed") }} {{ message_text(request, error) }}</p>
   </div>
 {% elif result and result.ok %}
   <div class="alert alert-ok">
@@ -9,6 +9,6 @@
   </div>
 {% else %}
   <div class="alert alert-error">
-    <p>{{ t(request, "partials.test_connection.failed") }} {{ result.error if result else t(request, "partials.test_connection.unknown_error") }}</p>
+    <p>{{ t(request, "partials.test_connection.failed") }} {{ message_text(request, result.error) if result else t(request, "partials.test_connection.unknown_error") }}</p>
   </div>
 {% endif %}

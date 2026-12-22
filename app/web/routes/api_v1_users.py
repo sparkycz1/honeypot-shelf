@@ -18,7 +18,7 @@ from sqlalchemy.orm import selectinload
 from app.audit import log_event
 from app.auth.dependencies import require_api_superadmin
 from app.auth.login import count_active_superadmins
-from app.auth.security import hash_password
+from app.auth.security import hash_password_async
 from app.auth.sessions import revoke_all_sessions_for_user
 from app.db.models.company_membership import CompanyMembership
 from app.db.models.user import AuthProvider, User
@@ -114,7 +114,7 @@ async def create_user_api(
         display_name=payload.display_name,
         email=payload.email,
         auth_provider=payload.auth_provider,
-        password_hash=hash_password(payload.password) if payload.password else None,
+        password_hash=await hash_password_async(payload.password) if payload.password else None,
         must_change_password=payload.auth_provider == AuthProvider.LOCAL,
         is_superadmin=payload.is_superadmin,
         api_access_enabled=payload.api_access_enabled,
@@ -222,7 +222,7 @@ async def update_user_api(
     user.is_active = payload.is_active
     user.api_access_enabled = payload.api_access_enabled
     if becoming_local and payload.password:
-        user.password_hash = hash_password(payload.password)
+        user.password_hash = await hash_password_async(payload.password)
         user.must_change_password = True
     if losing_local:
         user.password_hash = None
@@ -302,7 +302,7 @@ async def reset_password_api(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Only local accounts have a Honeypot Shelf password to reset.",
         )
-    user.password_hash = hash_password(payload.new_password)
+    user.password_hash = await hash_password_async(payload.new_password)
     user.must_change_password = True
     await db.commit()
     await revoke_all_sessions_for_user(db, user.id)
@@ -368,6 +368,7 @@ async def delete_user_api(
         )
 
     username = user.username
+    await revoke_all_sessions_for_user(db, user.id)
     await db.delete(user)
     await db.commit()
     await log_event(

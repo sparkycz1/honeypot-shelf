@@ -14,7 +14,7 @@ from __future__ import annotations
 import hashlib
 import secrets
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -24,6 +24,7 @@ from app.db.models.api_token import ApiToken
 from app.db.models.user import User
 
 _TOKEN_PREFIX = "hhpat_"  # noqa: S105 - a public format prefix, not a secret value
+_LAST_USED_INTERVAL = timedelta(seconds=60)
 _PREFIX_DISPLAY_LENGTH = 12  # "hhpat_" + 6 chars of the random part.
 
 
@@ -92,8 +93,15 @@ async def get_valid_api_token(db: AsyncSession, raw_token: str) -> ApiToken | No
     if not token.user.api_access_enabled:
         return None
 
-    token.last_used_at = datetime.now(UTC)
-    await db.commit()
+    # At most one write per minute: a script polling the API every second
+    # should not cost a commit per call.
+    now = datetime.now(UTC)
+    last_used = token.last_used_at
+    if last_used is not None and last_used.tzinfo is None:
+        last_used = last_used.replace(tzinfo=UTC)
+    if last_used is None or now - last_used >= _LAST_USED_INTERVAL:
+        token.last_used_at = now
+        await db.commit()
     return token
 
 

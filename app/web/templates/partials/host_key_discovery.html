@@ -2,7 +2,7 @@
 
 {% if error %}
   <div class="alert alert-error">
-    <p>{{ t(request, "partials.host_key_discovery.error_prefix") }} {{ error }}</p>
+    <p>{{ t(request, "partials.host_key_discovery.error_prefix") }} {{ message_text(request, error) }}</p>
   </div>
   <button
     class="button"

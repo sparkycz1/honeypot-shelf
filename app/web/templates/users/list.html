@@ -16,7 +16,7 @@
   {% endif %}
 
   {% if bulk_error %}
-    <div class="alert alert-error"><p>{{ bulk_error }}</p></div>
+    <div class="alert alert-error"><p>{{ message_text(request, bulk_error) }}</p></div>
   {% endif %}
   {% if bulk_deleted %}
     <div class="alert alert-ok"><p>{{ t(request, "users.list.bulk_deleted_notice", count=bulk_deleted) }}</p></div>

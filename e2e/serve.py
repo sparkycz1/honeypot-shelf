@@ -54,6 +54,7 @@ from app.db.models.honeypot_update_run import (
     UpdateRunStatus,
     UpgradeStrategy,
 )
+from app.db.models.mac_vendor import MacVendor
 from app.db.models.terminal_recording import TerminalRecording
 from app.db.models.user import AuthProvider, User
 from app.db.session import get_db
@@ -228,6 +229,13 @@ async def seed() -> str:
             )
         await db.flush()
         _session, token = await create_session(db, user, ip_address=None, user_agent=None)
+        # For the manufacturer picker (Initialize, a honeypot's Config tab).
+        db.add_all(
+            [
+                MacVendor(oui="B827EB", vendor="Raspberry Pi Foundation"),
+                MacVendor(oui="000C29", vendor="VMware, Inc."),
+            ]
+        )
         # One recorded terminal session, so the player page has something
         # to load (Audit -> Terminal recordings).
         db.add(

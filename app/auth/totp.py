@@ -13,7 +13,9 @@ they're single-use and only need to be *checked*, never displayed again.
 
 from __future__ import annotations
 
+import re
 import secrets
+import time
 
 import pyotp
 import qrcode
@@ -24,6 +26,7 @@ _ISSUER = "Honeypot Shelf"
 # little off without meaningfully widening the guessing window.
 _VALID_WINDOW = 1
 RECOVERY_CODE_COUNT = 8
+_RECOVERY_CODE = re.compile(r"[0-9a-f]{5}-[0-9a-f]{5}")
 
 
 def generate_secret() -> str:
@@ -48,6 +51,27 @@ def verify_code(secret: str, code: str) -> bool:
     if not code:
         return False
     return pyotp.TOTP(secret).verify(code, valid_window=_VALID_WINDOW)
+
+
+def matching_step(secret: str, code: str) -> int | None:
+    """The 30-second time step `code` belongs to, or None if it is not a
+    valid code right now (same drift as `verify_code`). The step is what
+    makes a code usable only once — see `User.totp_last_step`."""
+    code = code.strip()
+    if not code:
+        return None
+    totp = pyotp.TOTP(secret)
+    now = int(time.time())
+    for offset in range(-_VALID_WINDOW, _VALID_WINDOW + 1):
+        moment = now + offset * totp.interval
+        if totp.verify(code, for_time=moment):
+            return moment // totp.interval
+    return None
+
+
+def looks_like_recovery_code(code: str) -> bool:
+    """Whether `code` has the shape `generate_recovery_codes` gives them."""
+    return _RECOVERY_CODE.fullmatch(code) is not None
 
 
 def generate_recovery_codes(count: int = RECOVERY_CODE_COUNT) -> list[str]:

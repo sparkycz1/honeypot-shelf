@@ -22,7 +22,7 @@
   popovertarget="packages-modal"
   hx-get="/honeypots/{{ honeypot.id }}/packages"
   hx-target="#packages-panel"
-  hx-swap="innerHTML"
+  hx-swap="outerHTML"
 >
   {{ t(request, "partials.packages.summary.show_button") }}
 </button>

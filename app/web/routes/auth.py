@@ -35,13 +35,14 @@ from app.auth.dependencies import get_current_user
 from app.auth.login import (
     check_password,
     consume_recovery_code,
+    consume_totp_code,
     find_user_for_login,
     verify_totp_step,
 )
 from app.auth.oidc import OidcNotConfiguredError, handle_callback, redirect_to_provider
 from app.auth.rate_limit import check_rate_limit
 from app.auth.scope import companies_visible_to
-from app.auth.security import hash_password, verify_password
+from app.auth.security import hash_password_async, verify_password_async
 from app.auth.sessions import (
     IMPERSONATION_RETURN_COOKIE_NAME,
     PASSWORD_CHANGE_PATH,
@@ -69,7 +70,7 @@ from app.auth.ssh_keys import InvalidSshPublicKeyError, parse_ssh_public_keys
 from app.auth.webauthn import WebAuthnError
 from app.core.app_settings import get_or_create_app_settings
 from app.core.csrf import verify_csrf
-from app.core.security import decrypt_secret, encrypt_secret
+from app.core.security import encrypt_secret
 from app.db.models.api_token import ApiToken
 from app.db.models.app_settings import AppSettings
 from app.db.models.audit_log import AuditOutcome
@@ -94,6 +95,8 @@ router = APIRouter()
 _LOGIN_RATE_LIMIT = 30
 _TOTP_RATE_LIMIT = 30
 _RATE_WINDOW_SECONDS = 300  # 5 minutes
+# Ten years; far beyond that the date itself no longer fits a timestamp.
+_MAX_TOKEN_DAYS = 3650
 
 _RATE_LIMIT_MESSAGE = "Too many attempts from your network — try again in a few minutes."
 
@@ -984,7 +987,9 @@ async def change_own_password(
     errors: list[str] = []
     if user.auth_provider != AuthProvider.LOCAL:
         errors.append(t(request, "account.password.error.not_local"))
-    elif user.password_hash is None or not verify_password(user.password_hash, current_password):
+    elif user.password_hash is None or not await verify_password_async(
+        user.password_hash, current_password
+    ):
         errors.append(t(request, "account.password.error.wrong_current"))
     elif new_password != confirm_password:
         errors.append(t(request, "account.password.error.mismatch"))
@@ -999,9 +1004,14 @@ async def change_own_password(
             return _render_forced_password_change(request, user, errors=errors)
         return await _render_account(request, db, user, errors=errors)
 
-    user.password_hash = hash_password(new_password)
+    user.password_hash = await hash_password_async(new_password)
     user.must_change_password = False
     await db.commit()
+    # A password is often changed because someone else knows it: whoever is
+    # still signed in with the old one is signed out.
+    await revoke_all_sessions_for_user(
+        db, user.id, except_session_id=request.state.session.id
+    )
     await log_event(
         db,
         request=request,
@@ -1061,7 +1071,8 @@ async def totp_enroll_confirm(
     user = await db.get(User, current_user.id)
     assert user is not None
 
-    if not totp_module.verify_code(secret, code):
+    step = totp_module.matching_step(secret, code)
+    if step is None:
         uri = totp_module.provisioning_uri(secret, user.username)
         return templates.TemplateResponse(
             request,
@@ -1081,6 +1092,8 @@ async def totp_enroll_confirm(
 
     user.totp_secret_encrypted = encrypt_secret(secret)
     user.totp_enabled = True
+    # The code just typed is used up too.
+    user.totp_last_step = step
     user.totp_confirmed_at = datetime.now(UTC)
     # Clear out anything left from an earlier enrollment (shouldn't normally
     # exist — disabling TOTP deletes them too, see totp_disable below — but
@@ -1088,7 +1101,7 @@ async def totp_enroll_confirm(
     await db.execute(delete(TotpRecoveryCode).where(TotpRecoveryCode.user_id == user.id))
     plain_codes = totp_module.generate_recovery_codes()
     for plain_code in plain_codes:
-        db.add(TotpRecoveryCode(user_id=user.id, code_hash=hash_password(plain_code)))
+        db.add(TotpRecoveryCode(user_id=user.id, code_hash=await hash_password_async(plain_code)))
     await db.commit()
 
     await log_event(
@@ -1115,10 +1128,11 @@ async def totp_disable(
     user = await db.get(User, current_user.id)
     assert user is not None
 
-    secret = decrypt_secret(user.totp_secret_encrypted) if user.totp_secret_encrypted else None
-    ok = bool(secret and totp_module.verify_code(secret, code))
-    if not ok:
-        ok = await consume_recovery_code(db, user, code)
+    if not await _within_rate_limit(request, bucket="totp", limit=_TOTP_RATE_LIMIT):
+        return await _render_account(
+            request, db, user, errors=[_RATE_LIMIT_MESSAGE]
+        )
+    ok = await consume_totp_code(db, user, code) or await consume_recovery_code(db, user, code)
     if not ok:
         return await _render_account(
             request, db, user, errors=["Invalid code — two-factor authentication was not disabled."]
@@ -1156,8 +1170,11 @@ async def regenerate_recovery_codes(
     # a whole new batch (an attacker who obtained a single leaked recovery
     # code, with a hijacked session, could otherwise invalidate and relearn
     # all of them).
-    secret = decrypt_secret(user.totp_secret_encrypted) if user.totp_secret_encrypted else None
-    if not (secret and totp_module.verify_code(secret, code)):
+    if not await _within_rate_limit(request, bucket="totp", limit=_TOTP_RATE_LIMIT):
+        return await _render_account(
+            request, db, user, errors=[_RATE_LIMIT_MESSAGE]
+        )
+    if not await consume_totp_code(db, user, code):
         return await _render_account(
             request, db, user, errors=["Invalid code — recovery codes were not regenerated."]
         )
@@ -1165,7 +1182,7 @@ async def regenerate_recovery_codes(
     await db.execute(delete(TotpRecoveryCode).where(TotpRecoveryCode.user_id == user.id))
     plain_codes = totp_module.generate_recovery_codes()
     for plain_code in plain_codes:
-        db.add(TotpRecoveryCode(user_id=user.id, code_hash=hash_password(plain_code)))
+        db.add(TotpRecoveryCode(user_id=user.id, code_hash=await hash_password_async(plain_code)))
     await db.commit()
 
     await log_event(
@@ -1330,14 +1347,17 @@ async def create_own_api_token(
     if raw_days:
         try:
             days = int(raw_days)
-            if days <= 0:
+            if not 0 < days <= _MAX_TOKEN_DAYS:
                 raise ValueError
         except ValueError:
             return await _render_account(
                 request,
                 db,
                 user,
-                errors=["Expiry must be a positive whole number of days, or blank for no expiry."],
+                errors=[
+                    f"Expiry must be a whole number of days from 1 to {_MAX_TOKEN_DAYS}, "
+                    "or blank for no expiry."
+                ],
             )
         expires_at = datetime.now(UTC) + timedelta(days=days)
 

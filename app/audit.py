@@ -29,6 +29,7 @@ import hashlib
 import json
 import logging
 import uuid
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
@@ -47,6 +48,8 @@ from app.db.models.audit_log import (
 from app.services.geoip import resolve as resolve_geoip
 
 logger = logging.getLogger(__name__)
+
+_VERIFY_BATCH_SIZE = 1000
 
 
 def client_ip(request: Request | None) -> str | None:
@@ -254,50 +257,139 @@ class ChainVerificationResult:
     message: str
 
 
+async def mark_purge(db: AsyncSession, cutoff: datetime) -> int | None:
+    """Record that the retention policy removes everything up to the newest
+    hash-chained entry older than `cutoff`, and return that entry's
+    sequence number (None: nothing to remove). Called before the entries
+    go, so `verify_chain` can tell an expired beginning from a deleted one
+    even if the purge is interrupted halfway."""
+    state = await _get_locked_chain_state(db)
+    newest = (
+        await db.execute(
+            select(AuditLogEntry.sequence, AuditLogEntry.entry_hash)
+            .where(AuditLogEntry.sequence.is_not(None), AuditLogEntry.created_at < cutoff)
+            .order_by(AuditLogEntry.sequence.desc())
+            .limit(1)
+        )
+    ).one_or_none()
+    if newest is None:
+        await db.rollback()
+        return None
+    state.purged_sequence, state.purged_hash = newest
+    await db.commit()
+    return state.purged_sequence
+
+
 async def verify_chain(db: AsyncSession) -> ChainVerificationResult:
-    """Recompute every chained entry's hash from its own fields and its
-    link to the previous entry, and confirm the chain's recorded tip
-    matches the newest entry — catches both an altered entry (content
-    changed, hash doesn't match) and deleted entries (a gap in the
-    sequence, or a tip that no longer matches the newest surviving entry).
+    """Recompute every entry's hash from the oldest hash-chained entry
+    forward and compare against what's stored — detects any row that was
+    edited, deleted, or reordered after the fact, as long as at least one
+    later entry remains to break the chain against.
 
     Entries written before hash chaining existed (`sequence IS NULL`) are
     skipped, not treated as a break — there's nothing to verify them
-    against.
+    against. Retention deletes the oldest entries and notes where it cut
+    (`mark_purge`); the first one left has to continue from exactly there.
+
+    Read in batches: the log can hold far more rows than belong in memory
+    at once.
     """
-    result = await db.execute(
-        select(AuditLogEntry)
-        .where(AuditLogEntry.sequence.is_not(None))
-        .order_by(AuditLogEntry.sequence)
-    )
-    entries = list(result.scalars().all())
-    if not entries:
+    state = await db.get(AuditChainState, CHAIN_STATE_SINGLETON_ID)
+    purged = state.purged_sequence if state is not None else None
+    expected_sequence = (purged or 0) + 1
+    expected_prev = state.purged_hash if state is not None and purged else None
+    if not purged:
+        # Purged before the cut was noted (up to 0.87), and not since: with
+        # retention on, the oldest entry's own link is all there is to go by.
+        oldest = (
+            await db.execute(
+                select(AuditLogEntry.sequence, AuditLogEntry.prev_hash)
+                .where(AuditLogEntry.sequence.is_not(None))
+                .order_by(AuditLogEntry.sequence)
+                .limit(1)
+            )
+        ).one_or_none()
+        if oldest is None:
+            return ChainVerificationResult(
+                ok=True, checked=0, broken_at_sequence=None, message="No hash-chained entries yet."
+            )
+        # Imported lazily, as in `log_event`: a real import cycle otherwise.
+        from app.core.app_settings import get_or_create_app_settings
+
+        app_settings = await get_or_create_app_settings(db)
+        if oldest.sequence and oldest.sequence > 1 and app_settings.audit_log_retention_days:
+            expected_sequence, expected_prev = oldest.sequence, oldest.prev_hash
+
+    first_sequence = expected_sequence
+    last_seen = 0
+    checked = 0
+    while True:
+        entries = (
+            (
+                await db.execute(
+                    select(AuditLogEntry)
+                    .where(AuditLogEntry.sequence >= expected_sequence)
+                    .order_by(AuditLogEntry.sequence)
+                    .limit(_VERIFY_BATCH_SIZE)
+                )
+            )
+            .scalars()
+            .all()
+        )
+        if not entries:
+            # Read only now, and again if it moved on: entries keep being
+            # written while a long log is verified.
+            tip = await db.get(AuditChainState, CHAIN_STATE_SINGLETON_ID, populate_existing=True)
+            if tip is not None and tip.entry_count >= expected_sequence > last_seen:
+                last_seen = expected_sequence
+                continue
+            break
+        broken = _first_break(entries, expected_sequence, expected_prev)
+        checked += len(entries)
+        if broken is not None:
+            sequence, message = broken
+            return ChainVerificationResult(
+                ok=False, checked=checked, broken_at_sequence=sequence, message=message
+            )
+        expected_prev = entries[-1].entry_hash
+        expected_sequence += len(entries)
+        for entry in entries:
+            db.expunge(entry)
+
+    if tip is not None and tip.last_hash != expected_prev:
         return ChainVerificationResult(
-            ok=True, checked=0, broken_at_sequence=None, message="No hash-chained entries yet."
+            ok=False,
+            checked=checked,
+            broken_at_sequence=None,
+            message=(
+                "The chain's recorded tip doesn't match the newest entry — "
+                "the most recent entries may have been deleted."
+            ),
         )
 
-    expected_prev: str | None = None
-    # The query above filters to `sequence IS NOT NULL`, so this is never
-    # actually None — mypy just can't see that through the SQL filter.
-    assert entries[0].sequence is not None
-    expected_sequence: int = entries[0].sequence
+    message = f"All {checked} hash-chained entries verified intact."
+    if first_sequence > 1:
+        message += f" Entries before #{first_sequence} were removed by the retention policy."
+    return ChainVerificationResult(
+        ok=True, checked=checked, broken_at_sequence=None, message=message
+    )
+
+
+def _first_break(
+    entries: Sequence[AuditLogEntry], expected_sequence: int, expected_prev: str | None
+) -> tuple[int, str] | None:
+    """The first entry in this run that doesn't fit the chain, as (its
+    sequence number, what is wrong), or None."""
     for entry in entries:
         if entry.sequence != expected_sequence:
-            return ChainVerificationResult(
-                ok=False,
-                checked=len(entries),
-                broken_at_sequence=expected_sequence,
-                message=f"Entry #{expected_sequence} is missing — the sequence has a gap.",
+            return (
+                expected_sequence,
+                f"Entry #{expected_sequence} is missing — the sequence has a gap.",
             )
         if entry.prev_hash != expected_prev:
-            return ChainVerificationResult(
-                ok=False,
-                checked=len(entries),
-                broken_at_sequence=entry.sequence,
-                message=(
-                    f"Entry #{entry.sequence} doesn't link to the previous entry's hash — "
-                    "an entry may have been removed."
-                ),
+            return expected_sequence, (
+                f"Entry #{entry.sequence} doesn't link to the previous entry's hash — "
+                "an entry may have been removed."
             )
         payload = _canonical_payload(
             entry_id=entry.id,
@@ -315,30 +407,10 @@ async def verify_chain(db: AsyncSession) -> ChainVerificationResult:
         )
         recomputed = _compute_entry_hash(expected_prev, payload)
         if recomputed != entry.entry_hash:
-            return ChainVerificationResult(
-                ok=False,
-                checked=len(entries),
-                broken_at_sequence=entry.sequence,
-                message=f"Entry #{entry.sequence}'s content doesn't match its recorded hash.",
+            return (
+                expected_sequence,
+                f"Entry #{entry.sequence}'s content doesn't match its recorded hash.",
             )
         expected_prev = entry.entry_hash
         expected_sequence += 1
-
-    state = await db.get(AuditChainState, CHAIN_STATE_SINGLETON_ID)
-    if state is not None and state.last_hash != expected_prev:
-        return ChainVerificationResult(
-            ok=False,
-            checked=len(entries),
-            broken_at_sequence=None,
-            message=(
-                "The chain's recorded tip doesn't match the newest entry — "
-                "the most recent entries may have been deleted."
-            ),
-        )
-
-    return ChainVerificationResult(
-        ok=True,
-        checked=len(entries),
-        broken_at_sequence=None,
-        message=f"All {len(entries)} hash-chained entries verified intact.",
-    )
+    return None

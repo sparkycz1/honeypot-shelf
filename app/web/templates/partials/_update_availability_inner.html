@@ -9,7 +9,7 @@
 {% if shown_error %}
   <div class="alert alert-error">
     <p>{{ t(request, "partials.updates.check_failed") }}</p>
-    <pre class="log-output">{{ shown_error }}</pre>
+    <pre class="log-output">{{ message_text(request, shown_error) }}</pre>
   </div>
 {% endif %}
 

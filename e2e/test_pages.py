@@ -17,6 +17,7 @@ default `pytest` run — it needs Playwright and a browser:
 
 from __future__ import annotations
 
+import os
 import socket
 import subprocess
 import sys
@@ -121,7 +122,8 @@ def _wait_until_up(port: int) -> None:
 @pytest.fixture(scope="session")
 def browser() -> Iterator[Any]:
     with playwright_api.sync_playwright() as playwright:
-        chromium = playwright.chromium.launch()
+        # CHROMIUM_PATH: a browser already on the machine, as in screenshots.py.
+        chromium = playwright.chromium.launch(executable_path=os.environ.get("CHROMIUM_PATH"))
         yield chromium
         chromium.close()
 
@@ -133,6 +135,7 @@ def page(server: tuple[str, str], browser: Any) -> Iterator[Any]:
     context = browser.new_context(base_url=base)
     context.add_cookies([{"name": "session", "value": token, "url": base}])
     page = context.new_page()
+    page.set_default_timeout(10_000)
     problems: list[str] = []
 
     def on_console(message: Any) -> None:
@@ -232,4 +235,105 @@ def test_chart_tooltip_legend_and_drag_zoom(page: Any) -> None:
         page.mouse.up()
     assert "start=" in page.url and "end=" in page.url
     assert page.locator("details.range-custom[open]").count() == 1
+    assert page.problems == []
+
+
+# --- htmx: panels that fetch and swap parts of a page ---
+
+
+def _swap(page: Any, url_part: str, trigger: Any) -> None:
+    """Runs `trigger` and waits until its answer has been handled."""
+    with page.expect_response(lambda response: url_part in response.url) as answer:
+        trigger()
+    answer.value.finished()
+    page.locator(".htmx-request").first.wait_for(state="detached")
+
+
+def test_a_refreshing_panel_keeps_its_filter_and_charts(page: Any) -> None:
+    honeypot = _first_href(page, "/honeypots", "/honeypots/")
+    _open(page, honeypot + "/monitoring?range_key=24h")
+
+    def push() -> None:
+        page.evaluate("document.body.dispatchEvent(new Event('live-monitoring'))")
+
+    page.evaluate("document.querySelector('#monitoring-content').firstElementChild.id = 'old'")
+    box = page.locator("#monitoring-content input[data-table-filter]").first
+    box.fill("ssh")
+    _swap(page, "/monitoring-panel", push)
+    page.locator("#old").wait_for(state="detached")  # really swapped
+    assert box.input_value() == "ssh"
+    svg = page.locator("#monitoring-content .chart.chart-zoomable .chart-svg").first
+    svg.scroll_into_view_if_needed()
+    svg.hover()
+    assert page.locator("#monitoring-content .chart-tooltip").first.is_visible()
+
+    # The same answer again is not swapped in: nothing on the page moves.
+    page.evaluate("document.querySelector('#monitoring-content').firstElementChild.id = 'kept'")
+    _swap(page, "/monitoring-panel", push)
+    assert page.locator("#kept").count() == 1
+    # Nor did the first one, with the same words in it, get highlighted.
+    assert page.locator(".swap-flash").count() == 0
+    assert page.problems == []
+
+
+def test_packages_open_in_the_modal(page: Any) -> None:
+    _open(page, _first_href(page, "/honeypots", "/honeypots/"))
+    button = page.locator("#packages-summary button[popovertarget]")
+    for _ in range(2):  # a second opening must not nest the panel in itself
+        _swap(page, "/packages", button.click)
+        assert page.locator("#packages-panel").count() == 1
+        assert page.locator("#packages-modal").is_visible()
+        page.keyboard.press("Escape")
+    # The counts behind it were refreshed with it and still refresh themselves.
+    assert page.locator("#packages-summary[hx-get] button").count() == 1
+    assert page.problems == []
+
+
+def test_a_failed_click_says_so_and_a_failed_refresh_does_not(page: Any) -> None:
+    honeypot = _first_href(page, "/honeypots", "/honeypots/")
+    _open(page, honeypot)
+    page.expected_noise.append("status of 500")
+    page.route("**/packages*", lambda route: route.fulfill(status=500, body="<p>broken</p>"))
+    page.evaluate("document.body.dispatchEvent(new Event('live-packages'))")
+    page.wait_for_timeout(300)
+    assert page.locator(".request-error").count() == 0
+    _swap(page, "/packages", page.locator("#packages-summary button[popovertarget]").click)
+    page.locator(".request-error").wait_for()
+    assert "500" in page.locator(".request-error").inner_text()
+    assert page.get_by_text("broken").count() == 0  # the error page is never swapped in
+    page.locator(".request-error button").click()
+    assert page.locator(".request-error").count() == 0
+    assert page.problems == []
+
+
+def test_the_schedule_form_previews_the_next_runs(page: Any) -> None:
+    _open(page, "/scheduling/new")
+    field = page.locator("input[name=cron_expression]")
+    _swap(page, "/cron-preview", lambda: field.press_sequentially("0 3 * * *"))
+    page.locator("#cron-preview ul, #cron-preview ol").wait_for()
+    assert page.problems == []
+
+
+def test_a_change_in_a_small_panel_is_highlighted(page: Any) -> None:
+    _open(page, _first_href(page, "/honeypots", "/honeypots/"))
+    page.route("**/status-panel", lambda route: route.fulfill(
+        body='<span id="honeypot-status" data-flash-swap>something new</span>'
+    ))
+    page.evaluate("document.body.dispatchEvent(new Event('live-status'))")
+    page.locator(".swap-flash", has_text="something new").wait_for()
+    page.locator(".swap-flash").wait_for(state="detached")  # and it ends
+    assert page.problems == []
+
+
+def test_the_manufacturer_list_opens_narrows_and_picks(page: Any) -> None:
+    _open(page, "/initialize")
+    box = page.locator("#mac_vendor_q")
+    options = page.locator("#mac-vendor-results [data-combo-value]")
+    _swap(page, "/mac-vendors/search", box.focus)
+    options.first.wait_for()  # opened with the answer
+    _swap(page, "/mac-vendors/search", lambda: box.press_sequentially("rasp", delay=20))
+    page.locator("#mac-vendor-results [data-combo-value^=Raspberry]").wait_for()
+    _swap(page, "/mac-vendors/generate", options.first.click)
+    assert box.input_value().startswith("Raspberry")
+    assert page.locator("#mac_address").input_value() != ""
     assert page.problems == []

@@ -6,7 +6,7 @@
   <h1>{{ t(request, "honeypots.updates.preview.heading") }} {{ honeypot.name }}</h1>
 
   {% if error %}
-    <div class="alert alert-error"><p>{{ t(request, "honeypots.updates.preview.simulate_error") }} {{ error }}</p></div>
+    <div class="alert alert-error"><p>{{ t(request, "honeypots.updates.preview.simulate_error") }} {{ message_text(request, error) }}</p></div>
     <p>
       <a class="button button-secondary" href="/honeypots/{{ honeypot.id }}">{{ t(request, "honeypots.updates.preview.back") }}</a>
     </p>

@@ -21,6 +21,7 @@ from datetime import datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from fastapi.responses import RedirectResponse
+from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -276,6 +277,8 @@ async def create_scheduled_task(
             timezone=raw_form.get("timezone", ""),
             is_enabled=bool(raw_form.get("is_enabled")),
         )
+    except ValidationError as exc:
+        errors.extend(error["msg"].removeprefix("Value error, ") for error in exc.errors())
     except ValueError as exc:
         errors.append(str(exc))
 
@@ -398,6 +401,8 @@ async def update_scheduled_task(
             timezone=raw_form.get("timezone", ""),
             is_enabled=bool(raw_form.get("is_enabled")),
         )
+    except ValidationError as exc:
+        errors.extend(error["msg"].removeprefix("Value error, ") for error in exc.errors())
     except ValueError as exc:
         errors.append(str(exc))
 

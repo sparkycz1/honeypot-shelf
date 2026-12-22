@@ -19,14 +19,19 @@ import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
-from sqlalchemy import select
+from sqlalchemy import or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import session_policy
 from app.auth import totp as totp_module
 from app.auth.ldap import LdapUnavailableError
 from app.auth.ldap import authenticate as ldap_authenticate
-from app.auth.security import hash_password, needs_rehash, verify_password
+from app.auth.security import (
+    hash_password_async,
+    needs_rehash,
+    spend_password_check,
+    verify_password_async,
+)
 from app.core.security import decrypt_secret
 from app.db.models.app_settings import AppSettings
 from app.db.models.totp_recovery_code import TotpRecoveryCode
@@ -71,6 +76,7 @@ async def check_password(
 ) -> PasswordCheckResult:
     user = await find_user_for_login(db, username)
     if user is None or not user.is_active or user.auth_provider == AuthProvider.OIDC:
+        await spend_password_check(password)
         return PasswordCheckResult(ok=False, user=None, reason="invalid_credentials")
 
     if user.is_locked_out:
@@ -79,11 +85,13 @@ async def check_password(
         )
 
     if user.auth_provider == AuthProvider.LOCAL:
-        if user.password_hash is None or not verify_password(user.password_hash, password):
+        if user.password_hash is None or not await verify_password_async(
+            user.password_hash, password
+        ):
             await _register_failed_attempt(db, user)
             return PasswordCheckResult(ok=False, user=user, reason="invalid_credentials")
         if needs_rehash(user.password_hash):
-            user.password_hash = hash_password(password)
+            user.password_hash = await hash_password_async(password)
             await db.commit()
     else:  # AuthProvider.LDAP
         try:
@@ -101,21 +109,61 @@ async def check_password(
 async def consume_recovery_code(db: AsyncSession, user: User, code: str) -> bool:
     """Checks `code` against `user`'s unused TOTP recovery codes, marking one
     used on a match. Public — also used outside the login flow, by the
-    "disable 2FA" / "regenerate recovery codes" confirmations in
+    "disable 2FA" confirmation in
     `app/web/routes/auth.py`, which need the same check without the
     lockout side effects `verify_totp_step` applies (those are only
     appropriate mid-login, before the user has proven anything at all)."""
+    code = code.strip().lower()
+    if not totp_module.looks_like_recovery_code(code):
+        # A mistyped 6-digit code is the usual case; comparing it with every
+        # stored Argon2 hash would only burn CPU.
+        return False
     result = await db.execute(
         select(TotpRecoveryCode).where(
             TotpRecoveryCode.user_id == user.id, TotpRecoveryCode.used_at.is_(None)
         )
     )
     for recovery_code in result.scalars().all():
-        if verify_password(recovery_code.code_hash, code):
-            recovery_code.used_at = datetime.now(UTC)
+        if await verify_password_async(recovery_code.code_hash, code):
+            # Claimed in the database, so two requests with the same code
+            # at once can't both win.
+            claimed = await db.execute(
+                update(TotpRecoveryCode)
+                .where(TotpRecoveryCode.id == recovery_code.id, TotpRecoveryCode.used_at.is_(None))
+                .values(used_at=datetime.now(UTC))
+                .returning(TotpRecoveryCode.id)
+            )
+            won = claimed.scalar_one_or_none() is not None
             await db.commit()
-            return True
+            return won
     return False
+
+
+async def consume_totp_code(db: AsyncSession, user: User, code: str) -> bool:
+    """Checks `code` against `user`'s authenticator secret and uses it up:
+    a code (or an older one) is never accepted twice, so one that was
+    watched or captured is worthless once its owner has signed in with it
+    (RFC 6238, section 5.2). Commits on success."""
+    if user.totp_secret_encrypted is None:
+        return False
+    step = totp_module.matching_step(decrypt_secret(user.totp_secret_encrypted), code)
+    if step is None:
+        return False
+    # The database decides, not the value loaded earlier: two requests with
+    # the same code at once must not both win.
+    claimed = await db.execute(
+        update(User)
+        .where(
+            User.id == user.id,
+            or_(User.totp_last_step.is_(None), User.totp_last_step < step),
+        )
+        .values(totp_last_step=step)
+        .returning(User.id)
+        .execution_options(synchronize_session=False)
+    )
+    won = claimed.scalar_one_or_none() is not None
+    await db.commit()
+    return won
 
 
 async def verify_totp_step(db: AsyncSession, user: User, code: str) -> bool:
@@ -125,10 +173,7 @@ async def verify_totp_step(db: AsyncSession, user: User, code: str) -> bool:
         return False
 
     code = code.strip()
-    matched = False
-    if code and user.totp_secret_encrypted is not None:
-        secret = decrypt_secret(user.totp_secret_encrypted)
-        matched = totp_module.verify_code(secret, code)
+    matched = bool(code) and await consume_totp_code(db, user, code)
     if not matched and code:
         matched = await consume_recovery_code(db, user, code)
 

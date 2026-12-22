@@ -41,6 +41,7 @@ from app.db.session import get_db
 from app.schemas.honeypot import HoneypotCreate
 from app.schemas.honeypot_config import HoneypotConfigExport
 from app.services import hardware_inventory, honeypot_compare
+from app.services.event_search import parse_uuid
 from app.services.honeypot_actions import (
     send_power_to_honeypots,
     trigger_check_updates,
@@ -188,7 +189,11 @@ async def list_honeypots(
         "honeypots/list.html",
         {
             "honeypots": honeypots,
-            "pending_honeypots": await _get_pending_honeypots(db),
+            # Addresses and hostnames of devices no company owns yet — for
+            # the accounts that can add them, not for read-only ones.
+            "pending_honeypots": (
+                await _get_pending_honeypots(db) if current_user.can_write() else []
+            ),
             "all_tags": await _get_all_tags(db),
             "saved_views": await list_saved_views(db, current_user.id),
             "q": q,
@@ -293,7 +298,7 @@ async def new_honeypot_form(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ) -> Response:
-    preselect_company_id = request.query_params.get("company_id", "")
+    preselected = parse_uuid(request.query_params.get("company_id", ""))
     csrf_token, new_cookie = get_or_create_csrf_token(request)
     response = templates.TemplateResponse(
         request,
@@ -310,9 +315,7 @@ async def new_honeypot_form(
             # Pre-checks one company when linked from that company's own
             # page ("Add honeypot") — still just regular checkboxes the
             # operator can change before submitting.
-            "preselected_company_ids": (
-                {uuid.UUID(preselect_company_id)} if preselect_company_id else set()
-            ),
+            "preselected_company_ids": {preselected} if preselected else set(),
             "csrf_token": csrf_token,
         },
     )

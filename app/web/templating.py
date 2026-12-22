@@ -21,7 +21,7 @@ from markupsafe import Markup
 from app.auth.scope import can_write_honeypot
 from app.core.config import get_settings
 from app.core.version import APP_VERSION, get_git_commit
-from app.i18n import DEFAULT_LOCALE_CODE, get_locale
+from app.i18n import DEFAULT_LOCALE_CODE, get_locale, translate_message
 from app.i18n import translate as _translate
 from app.services import acknowledgements, honeypot_status
 from app.services.geoip_display import country_flag, is_internal_address
@@ -234,6 +234,17 @@ def t(request: Request, key: str, **kwargs: object) -> str:
 
 
 templates.env.globals["t"] = t
+
+
+def message_text(request: Request, message: object) -> str:
+    """An error made in English somewhere without a request at hand (form
+    validation, a background job), in the reader's language — see
+    `app.i18n.translate_message`."""
+    locale = getattr(request.state, "locale", None) or get_locale(None)
+    return translate_message(locale, str(message))
+
+
+templates.env.globals["message_text"] = message_text
 
 _LIVE_UPDATES_PREFIX = "live.notify."
 

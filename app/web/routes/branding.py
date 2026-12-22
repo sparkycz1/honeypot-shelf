@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import logging
 import mimetypes
+import time
 
 import httpx2
 from fastapi import APIRouter, HTTPException, status
@@ -45,10 +46,13 @@ _FETCH_TIMEOUT_SECONDS = 10.0
 _MAX_BYTES = 5 * 1024 * 1024
 
 # Keyed by the configured URL itself (not by which route asked) — fetched
-# once, kept for the life of this process. `None` means a fetch was tried
-# and failed, cached too so a permanently-unreachable URL doesn't retry
-# (and re-log a warning) on every single page load.
-_remote_cache: dict[str, tuple[bytes, str] | None] = {}
+# once, kept for the life of this process.
+_remote_cache: dict[str, tuple[bytes, str]] = {}
+# When a failed URL may be tried again (`time.monotonic()`): not on every
+# page load, but a server that was briefly down at the first request must not
+# cost the logo until the next restart.
+_RETRY_AFTER_SECONDS = 300.0
+_retry_at: dict[str, float] = {}
 # Tests swap in an `httpx2.MockTransport`; None means the real network.
 _transport: httpx2.AsyncBaseTransport | None = None
 
@@ -67,6 +71,8 @@ def _image_type(url: str, header: str) -> str | None:
 async def _fetch_remote(url: str) -> tuple[bytes, str] | None:
     if url in _remote_cache:
         return _remote_cache[url]
+    if time.monotonic() < _retry_at.get(url, 0.0):
+        return None
     result: tuple[bytes, str] | None = None
     try:
         async with (
@@ -90,7 +96,10 @@ async def _fetch_remote(url: str) -> tuple[bytes, str] | None:
             result = (bytes(body), content_type)
     except httpx2.HTTPError as exc:
         logger.warning("Could not fetch branding URL %s: %s", url, exc)
-    _remote_cache[url] = result
+    if result is None:
+        _retry_at[url] = time.monotonic() + _RETRY_AFTER_SECONDS
+    else:
+        _remote_cache[url] = result
     return result
 
 

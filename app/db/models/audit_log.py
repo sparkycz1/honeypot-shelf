@@ -130,7 +130,7 @@ class AuditChainState(Base):
     query-dependent one — and so it still has a stable answer immediately
     after the retention policy purges old entries (see `AppSettings.
     audit_log_retention_days`), which only ever removes the *oldest* rows
-    and never touches this state.
+    and never touches the tip.
     """
 
     __tablename__ = "audit_chain_state"
@@ -138,6 +138,11 @@ class AuditChainState(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     last_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
     entry_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    # The newest entry the retention policy has removed, and its hash:
+    # what the oldest remaining entry must link to. Without it a beginning
+    # somebody deleted by hand would look like one that expired.
+    purged_sequence: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    purged_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
 
     def __repr__(self) -> str:  # pragma: no cover - debugging aid only
         return f"AuditChainState(entry_count={self.entry_count!r})"

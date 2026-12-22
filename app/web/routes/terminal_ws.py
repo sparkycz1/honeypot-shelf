@@ -57,12 +57,14 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
+import logging
 import uuid
 from datetime import UTC, datetime
 from typing import Any
 
 import asyncssh
 from fastapi import APIRouter, WebSocket, status
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.audit import log_event
@@ -83,9 +85,13 @@ from app.ssh.credentials import resolve_honeypot_credential
 from app.ssh.exceptions import SSHConnectionError
 
 router = APIRouter()
+logger = logging.getLogger(__name__)
 
 # See the module docstring for the reasoning behind this specific value.
 TERMINAL_SESSION_MAX_SECONDS = 2 * 60 * 60  # 2 hours
+# How often an open terminal or log stream checks that its account still has
+# access (`wait_until_access_ends`).
+ACCESS_RECHECK_SECONDS = 30
 
 # "xterm-256color" — the browser terminal (xterm.js, see terminal.js) can
 # render the full 256-color palette, so this asks for the terminfo entry
@@ -160,6 +166,36 @@ async def _authenticate(
             )
             return None
     return user, honeypot
+
+
+async def wait_until_access_ends(websocket: WebSocket, honeypot_id: uuid.UUID) -> None:
+    """Returns once the account behind an open socket may no longer have
+    it: signed out, session revoked or past its maximum length,
+    deactivated, or without write access to this honeypot any more. The
+    check at the handshake alone would leave a root-capable shell open for
+    up to two hours after an administrator cut the account off. Counts as
+    activity, so a long upgrade in a terminal isn't cut off by the idle
+    timeout; the socket's own time limit bounds that."""
+    raw_token = websocket.cookies.get(SESSION_COOKIE_NAME, "")
+    db_session_factory = websocket.app.state.db_session_factory
+    while True:
+        await asyncio.sleep(ACCESS_RECHECK_SECONDS)
+        try:
+            async with db_session_factory() as db:
+                session = await get_valid_session(db, raw_token)
+            if session is None or must_change_password_first(session):
+                return
+            # A database session of its own, as in `_authenticate`: the one
+            # above already holds this honeypot, reached through the user's
+            # companies and without its own `companies` loaded.
+            async with db_session_factory() as db:
+                honeypot = await db.get(Honeypot, honeypot_id)
+            if honeypot is None or not can_write_honeypot(session.user, honeypot):
+                return
+        except (SQLAlchemyError, OSError):
+            # The database being briefly away is no reason to cut off someone
+            # mid-repair; the next round decides.
+            logger.warning("Could not re-check an open terminal's session", exc_info=True)
 
 
 async def _relay_output(
@@ -309,17 +345,21 @@ async def terminal_websocket(websocket: WebSocket, honeypot_id: uuid.UUID) -> No
         timeout_task: asyncio.Task[None] = asyncio.ensure_future(
             asyncio.sleep(TERMINAL_SESSION_MAX_SECONDS)
         )
+        access_task: asyncio.Task[None] = asyncio.ensure_future(
+            wait_until_access_ends(websocket, honeypot_id)
+        )
+        tasks = (output_task, input_task, timeout_task, access_task)
         try:
-            done, _pending = await asyncio.wait(
-                {output_task, input_task, timeout_task}, return_when=asyncio.FIRST_COMPLETED
-            )
+            done, _pending = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
             if timeout_task in done:
                 close_reason = "Session time limit reached."
+            elif access_task in done:
+                close_reason = "Access to this honeypot has ended."
         finally:
-            for task in (output_task, input_task, timeout_task):
+            for task in tasks:
                 task.cancel()
             # Wait for the cancellations to land; their outcomes don't matter.
-            await asyncio.gather(output_task, input_task, timeout_task, return_exceptions=True)
+            await asyncio.gather(*tasks, return_exceptions=True)
     finally:
         if process is not None:
             with contextlib.suppress(Exception):

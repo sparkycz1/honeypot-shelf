@@ -2,7 +2,8 @@
   id="update-availability"
   hx-get="/honeypots/{{ honeypot.id }}/update-availability-panel"
   hx-trigger="every 60s, live-updates from:body"
-  hx-swap="innerHTML settle:600ms"
+  hx-swap="innerHTML"
+  data-flash-swap
 >
   {% include "partials/_update_availability_inner.html" %}
 </div>

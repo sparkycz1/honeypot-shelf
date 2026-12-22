@@ -32,7 +32,7 @@
   </dl>
 
   {% if run.error %}
-    <div class="alert alert-error"><p>{{ run.error }}</p></div>
+    <div class="alert alert-error"><p>{{ message_text(request, run.error) }}</p></div>
   {% endif %}
 
   <h2>{{ t(request, "initialize.history.detail_output") }}</h2>

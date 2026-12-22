@@ -49,6 +49,7 @@ from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import (
     JSON,
+    BigInteger,
     Boolean,
     Integer,
     LargeBinary,
@@ -136,6 +137,9 @@ class User(Base):
     totp_secret_encrypted: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)
     totp_enabled: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     totp_confirmed_at: Mapped[datetime | None] = mapped_column(nullable=True)
+    # The time step of the last accepted code: that code and older ones are
+    # refused from then on (`app.auth.login.consume_totp_code`).
+    totp_last_step: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
 
     # --- Brute-force lockout — shared by password checks and TOTP checks,
     # see app.auth.login. Reset to 0/None on any successful login step. ---

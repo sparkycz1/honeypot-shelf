@@ -34,7 +34,7 @@ from sqlalchemy.orm import selectinload
 from app.audit import log_event
 from app.auth.dependencies import get_current_user, require_superadmin
 from app.auth.login import count_active_superadmins
-from app.auth.security import hash_password
+from app.auth.security import hash_password_async
 from app.auth.sessions import revoke_all_sessions_for_user
 from app.core.csrf import verify_csrf
 from app.db.models.audit_log import AuditOutcome
@@ -43,6 +43,7 @@ from app.db.models.company_membership import CompanyMembership
 from app.db.models.user import AccessLevel, AuthProvider, User
 from app.db.session import get_db
 from app.schemas.user import MIN_PASSWORD_LENGTH, MembershipInput, UserCreate, UserUpdate
+from app.services.event_search import parse_uuid
 from app.web.templating import templates
 
 router = APIRouter(prefix="/users", dependencies=[Depends(require_superadmin)])
@@ -190,7 +191,7 @@ async def list_users(
 
 @router.get("/new")
 async def new_user_form(request: Request, db: AsyncSession = Depends(get_db)) -> Response:
-    preselect_company_id = request.query_params.get("company_id", "")
+    preselected = parse_uuid(request.query_params.get("company_id", ""))
     return templates.TemplateResponse(
         request,
         "users/new.html",
@@ -203,11 +204,7 @@ async def new_user_form(request: Request, db: AsyncSession = Depends(get_db)) ->
             # company's own page ("Add existing user") — purely a UI
             # convenience, still just regular fields the operator can change.
             "form": {"username": "", "display_name": ""},
-            "membership_levels": (
-                {uuid.UUID(preselect_company_id): AccessLevel.READ}
-                if preselect_company_id
-                else {}
-            ),
+            "membership_levels": {preselected: AccessLevel.READ} if preselected else {},
             "csrf_token": request.state.csrf_token,
         },
     )
@@ -285,7 +282,7 @@ async def create_user(
         display_name=payload.display_name,
         email=payload.email,
         auth_provider=payload.auth_provider,
-        password_hash=hash_password(payload.password) if payload.password else None,
+        password_hash=await hash_password_async(payload.password) if payload.password else None,
         # An admin-set initial password must be changed on first login —
         # nobody but the account owner should keep using a password someone
         # else picked and now knows.
@@ -351,6 +348,7 @@ async def bulk_delete_users(
             skipped += 1
             continue
         username = user.username
+        await revoke_all_sessions_for_user(db, user.id)
         await db.delete(user)
         await db.commit()
         await log_event(
@@ -582,7 +580,7 @@ async def update_user(
     user.is_active = payload.is_active
     user.api_access_enabled = payload.api_access_enabled
     if switching_to_local and payload.password:
-        user.password_hash = hash_password(payload.password)
+        user.password_hash = await hash_password_async(payload.password)
         user.must_change_password = True
     if losing_local:
         user.password_hash = None
@@ -640,7 +638,7 @@ async def reset_password(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
         )
 
-    user.password_hash = hash_password(new_password)
+    user.password_hash = await hash_password_async(new_password)
     user.must_change_password = True
     await db.commit()
     await revoke_all_sessions_for_user(db, user.id)
@@ -694,6 +692,7 @@ async def delete_user(
         )
 
     username = user.username
+    await revoke_all_sessions_for_user(db, user.id)
     await db.delete(user)
     await db.commit()
     await log_event(

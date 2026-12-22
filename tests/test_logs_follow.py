@@ -53,6 +53,7 @@ class _FakeWebSocket:
             state=types.SimpleNamespace(db_session_factory=db_session_factory)
         )
         self.query_params = params
+        self.cookies: dict[str, str] = {}
         self.accepted = False
         self.closed: tuple[int, str] | None = None
         self.sent_text: list[str] = []

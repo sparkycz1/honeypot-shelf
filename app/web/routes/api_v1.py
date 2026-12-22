@@ -481,15 +481,15 @@ def _pending_honeypot_to_dict(pending: PendingHoneypot) -> dict[str, object]:
     }
 
 
-@router.get("/honeypots/pending", dependencies=[_view_honeypots])
+@router.get("/honeypots/pending", dependencies=[_manage_honeypots])
 async def list_pending_honeypots_api(
     db: AsyncSession = Depends(get_db),
-    user: User = Depends(get_api_token_user),
 ) -> list[dict[str, object]]:
     """Honeypots that announced themselves via `POST /api/inform` and are
     awaiting review — see `app.db.models.pending_honeypot`'s module
     docstring. Not scoped by honeypot company: a pending entry isn't a real
-    `Honeypot` yet, so there's nothing to scope against."""
+    `Honeypot` yet, so there's nothing to scope against — which is why an account needs
+    write access to see them at all: a read-only one could never add one."""
     result = await db.execute(select(PendingHoneypot).order_by(PendingHoneypot.created_at.desc()))
     return [_pending_honeypot_to_dict(p) for p in result.scalars().all()]
 

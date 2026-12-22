@@ -343,8 +343,8 @@ def test_whole_page_panels_refresh_quietly() -> None:
     ):
         text = (_TEMPLATES / relative).read_text(encoding="utf-8")
         assert "data-quiet-swap" in text, relative
-        assert "settle:600ms" not in text, relative
     assert "js/quiet-swap.js" in (_TEMPLATES / "base.html").read_text(encoding="utf-8")
     css = (_STATIC / "css" / "style.css").read_text(encoding="utf-8")
     assert "scrollbar-gutter: stable" in css
-    assert "[data-quiet-swap].htmx-settling { animation: none; }" in css
+    # Only `data-flash-swap` panels get the highlight.
+    assert ".swap-flash { animation: flash-update" in css

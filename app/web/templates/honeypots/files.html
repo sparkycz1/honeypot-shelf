@@ -15,7 +15,7 @@
     {% if uses_defaults %}<p class="hint">{{ t(request, "watched_files.defaults_hint") }}</p>{% endif %}
     {% if notice == "saved" %}<div class="alert alert-ok"><p>{{ t(request, "watched_files.saved") }}</p></div>{% endif %}
     {% if checked is not none %}<div class="alert alert-ok"><p>{{ t(request, "watched_files.checked_result", count=checked) }}</p></div>{% endif %}
-    {% if error %}<div class="alert alert-error"><p>{{ error }}</p></div>{% endif %}
+    {% if error %}<div class="alert alert-error"><p>{{ message_text(request, error) }}</p></div>{% endif %}
 
     {% if files %}
       <table class="data-table">

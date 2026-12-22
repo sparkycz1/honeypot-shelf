@@ -25,7 +25,8 @@
     id="activity-content"
     hx-get="/honeypots/{{ honeypot.id }}/activity-panel?{{ window_query }}"
     hx-trigger="every 30s, live-activity from:body"
-    hx-swap="innerHTML settle:600ms"
+    hx-swap="innerHTML"
+    data-flash-swap
   >
     {% include "partials/honeypot_activity_content.html" %}
   </div>

@@ -221,7 +221,7 @@ something here works a certain way.
 - **CSP is strict — no inline scripts or styles, no CDN.** htmx, Swagger
   UI, xterm.js (+ fit/webgl addons) and OS-badge SVGs are vendored under
   `app/web/static/`. New CSS reads colors through `--color-*` custom
-  properties in `style.css`. htmx's own indicator `<style>` is switched
+  properties in `style.css`. htmx's own indicator styles are switched
   off in `base.html` (`htmx-config`), and the terminal's DOM-renderer
   fallback gets its rules from `css/xterm-csp.css` — a CSP violation is
   silent server-side, so check the browser console for anything
@@ -241,6 +241,22 @@ something here works a certain way.
   live-updates.js`): a push carries only `{"kind": ...}` on a
   `honeypotshelf:live:...` Redis channel; the page then re-runs its own
   permission-checked fetch.
+- **htmx is version 4** (vendored, configured in `base.html`), and most
+  examples online are for 2.x. What bites: `htmx:before:swap` fires on the
+  element that made the request, not on the target (targets are in
+  `detail.tasks`), so a script that sets up swapped-in content listens for
+  `htmx:after:settle`; attributes are not inherited without `:inherited`;
+  a second request from the same element queues unless `hx-sync` says
+  otherwise. debcontrol is still on htmx 2: `htmx-events.js` repeats the
+  events the shared `monitoring-chart.js` needs under their old names,
+  until debcontrol moves too.
+- **Self-refreshing panels** carry `data-quiet-swap` (a whole page's
+  content) or `data-flash-swap` (a smaller panel, highlighted when its
+  text changed); `quiet-swap.js` drops a response identical to the last.
+- **Error texts are written in English where they arise** (validation,
+  jobs, shared by API, audit log and web) and translated when a page shows
+  them: `{{ message_text(request, error) }}`, backed by `message.*` keys.
+  A new one needs its key in every locale (`tests/test_messages.py`).
 - **Audit logging** (`app.audit.log_event`) is hash-chained, called once
   per human-initiated mutation, action codes `lowercase.dot.separated`
   (e.g. `honeypot.create`, `user.access_level.update`).
@@ -331,7 +347,7 @@ in both apps for that reason.
    company scoping on both web and API sides, secrets only ever
    `encrypt_secret`/stored hashed, no new inline script/style (CSP).
 6. **Current, not legacy, tech.** Match what's already here (Python 3.15,
-   SQLAlchemy 2.1 async, Pydantic v2, FastAPI, htmx 2.x, `httpx2` — not
+   SQLAlchemy 2.1 async, Pydantic v2, FastAPI, htmx 4.x, `httpx2` — not
    `httpx` — for outbound HTTP). `[tool.uv]
    prerelease = "disallow"` keeps `uv lock --upgrade` from reaching for an
    alpha (it once picked kombu 5.7.0a1 to get a newer redis-py).

@@ -16,10 +16,10 @@ import binascii
 import hashlib
 import secrets
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
-from sqlalchemy import select, update
+from sqlalchemy import or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 from starlette.responses import Response
@@ -54,6 +54,12 @@ _PENDING_TOTP_MAX_AGE_SECONDS = 300
 WEBAUTHN_CHALLENGE_COOKIE_NAME = "webauthn_challenge"
 _WEBAUTHN_CHALLENGE_SALT = "webauthn-challenge"
 _WEBAUTHN_CHALLENGE_MAX_AGE_SECONDS = 300
+
+
+# How often a session row is written while its owner keeps clicking (or an
+# open page keeps polling). Sliding the expiry on every request meant one
+# database commit per request, for a value nobody needs to the second.
+_TOUCH_INTERVAL = timedelta(seconds=60)
 
 
 def _hash_token(raw_token: str) -> str:
@@ -99,10 +105,11 @@ async def create_session(
 
 async def get_valid_session(db: AsyncSession, raw_token: str) -> UserSession | None:
     """Look up, validate, and (if still valid) slide the expiry of the
-    session for `raw_token`. Eager-loads `user.memberships` (`lazy="selectin"`
-    on `User` already covers this — the explicit `selectinload(UserSession.user)`
-    is what's needed here) since the caller (the auth middleware) needs it
-    available after this session closes — see `app.auth.scope`."""
+    session for `raw_token` — written at most once per `_TOUCH_INTERVAL`.
+    Eager-loads `user.memberships` (`lazy="selectin"` on `User` already
+    covers this — the explicit `selectinload(UserSession.user)` is what's
+    needed here) since the caller (the auth middleware) needs it available
+    after this session closes — see `app.auth.scope`."""
     result = await db.execute(
         select(UserSession)
         .options(selectinload(UserSession.user), selectinload(UserSession.impersonator))
@@ -117,11 +124,26 @@ async def get_valid_session(db: AsyncSession, raw_token: str) -> UserSession | N
         return None
     if not session.user.is_active:
         return None
+    if session.impersonator_id is not None:
+        # Acting as someone else lasts only as long as the right to do it:
+        # an administrator who was deactivated or demoted must not keep the
+        # borrowed account. (Deleting one revokes these sessions first —
+        # it would clear `impersonator_id`.)
+        admin = session.impersonator
+        if admin is None or not admin.is_active or not admin.is_superadmin:
+            return None
 
     now = datetime.now(UTC)
-    session.expires_at = min(now + policy.idle_timeout, absolute_cutoff)
-    session.last_seen_at = now
-    await db.commit()
+    # A tenth of a very short idle timeout, so skipping writes never makes
+    # a session expire noticeably early.
+    touch_after = min(_TOUCH_INTERVAL, policy.idle_timeout / 10)
+    if (
+        session.last_seen_at is None
+        or now - _as_aware_utc(session.last_seen_at) >= touch_after
+    ):
+        session.expires_at = min(now + policy.idle_timeout, absolute_cutoff)
+        session.last_seen_at = now
+        await db.commit()
     return session
 
 
@@ -134,11 +156,15 @@ async def revoke_all_sessions_for_user(
     db: AsyncSession, user_id: uuid.UUID, *, except_session_id: uuid.UUID | None = None
 ) -> None:
     """Used for "log out everywhere" and whenever an account's access needs
-    to be cut immediately (deactivation, role change by another admin) — see
-    `app/web/routes/users.py`."""
+    to be cut immediately (deactivation, deletion, role change by another
+    admin) — see `app/web/routes/users.py`. Includes the sessions they
+    opened as somebody else (impersonation)."""
     stmt = (
         update(UserSession)
-        .where(UserSession.user_id == user_id, UserSession.revoked_at.is_(None))
+        .where(
+            or_(UserSession.user_id == user_id, UserSession.impersonator_id == user_id),
+            UserSession.revoked_at.is_(None),
+        )
         .values(revoked_at=datetime.now(UTC))
     )
     if except_session_id is not None:

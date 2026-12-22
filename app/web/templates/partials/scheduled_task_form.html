@@ -1,6 +1,6 @@
 {% if errors %}
   <div class="alert alert-error">
-    {% for error in errors %}<p>{{ error }}</p>{% endfor %}
+    {% for error in errors %}<p>{{ message_text(request, error) }}</p>{% endfor %}
   </div>
 {% endif %}
 
@@ -76,7 +76,7 @@
          list="cron-presets" value="{{ form.get('cron_expression', '') }}"
          placeholder="0 3 * * *"
          hx-get="/scheduling/cron-preview" hx-trigger="load, input changed delay:400ms, change, change from:#timezone"
-         hx-include="#timezone" hx-target="#cron-preview" hx-swap="innerHTML"
+         hx-include="#timezone" hx-target="#cron-preview" hx-swap="innerHTML" hx-sync="replace"
          aria-describedby="cron-preview">
   <datalist id="cron-presets">
     <option value="0 3 * * *" label="{{ t(request, 'scheduling.form.preset_daily') }}">

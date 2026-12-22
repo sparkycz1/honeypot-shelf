@@ -3,10 +3,14 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  {# htmx otherwise injects its own <style> for .htmx-indicator on load,
-     which `style-src 'self'` blocks (a console error on every page). No
-     page here uses hx-indicator. #}
-  <meta name="htmx-config" content='{"includeIndicatorStyles": false}'>
+  {# htmx 4 settings that differ from its defaults:
+     - no built-in .htmx-indicator styles (no page uses hx-indicator);
+     - no history handling: Back is an ordinary page load here;
+     - an error response is never swapped into the page (request-errors.js
+       tells the viewer instead);
+     - no 60 s limit: "Check updates now" waits for the honeypot, up to the
+       limit in Settings, and the server ends it. #}
+  <meta name="htmx-config" content='{"includeIndicatorCSS": false, "history": false, "noSwap": [204, 304, "4xx", "5xx"], "defaultTimeout": 0}'>
   <title>{% block title %}Honeypot Shelf{% endblock %}</title>
   <link rel="icon" href="{{ branding_favicon_url() }}">
   <link rel="stylesheet" href="{{ static_url('css/style.css') }}">
@@ -132,6 +136,11 @@
 
   <script src="{{ static_url('js/htmx.min.js') }}" defer></script>
   <script src="{{ static_url('js/quiet-swap.js') }}" defer></script>
+  <script src="{{ static_url('js/htmx-events.js') }}" defer></script>
+  <script src="{{ static_url('js/request-errors.js') }}" defer
+    data-failed="{{ t(request, 'common.request_failed', status='{status}') }}"
+    data-offline="{{ t(request, 'common.request_offline') }}"
+    data-close="{{ t(request, 'common.dismiss') }}"></script>
   <script src="{{ static_url('js/confirm.js') }}" defer></script>
   <script src="{{ static_url('js/combo.js') }}" defer></script>
   <script src="{{ static_url('js/global-search.js') }}" defer></script>

@@ -31,6 +31,6 @@
 {% endmacro %}
 
 {% macro search_form() %}
-  <form id="mac-vendor-search" hx-get="/mac-vendors/search" hx-target="#mac-vendor-results"
+  <form id="mac-vendor-search" hx-get="/mac-vendors/search" hx-target="#mac-vendor-results" hx-sync="replace"
         hx-trigger="submit, focus from:#mac_vendor_q, input changed delay:200ms from:#mac_vendor_q"></form>
 {% endmacro %}

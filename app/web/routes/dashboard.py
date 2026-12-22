@@ -29,6 +29,7 @@ from app.core.csrf import get_or_create_csrf_token, set_csrf_cookie, verify_csrf
 from app.db.models.company import Company
 from app.db.models.company_snapshot import CompanySnapshot
 from app.db.models.honeypot import Honeypot
+from app.db.models.honeypot_company import honeypot_companies
 from app.db.models.honeypot_event import HoneypotEvent
 from app.db.models.user import User
 from app.db.session import get_db
@@ -45,6 +46,24 @@ _RECENT_EVENTS_LIMIT = 20
 
 def _event_company_filter(company_ids: set[uuid.UUID]) -> ColumnElement[bool]:
     return HoneypotEvent.honeypot.has(Honeypot.companies.any(Company.id.in_(company_ids)))
+
+
+async def _events_last_day_by_company(db: AsyncSession, now: datetime) -> dict[uuid.UUID, int]:
+    per_honeypot = (
+        select(HoneypotEvent.honeypot_id, func.count().label("events"))
+        .where(
+            HoneypotEvent.occurred_at >= now - timedelta(days=1),
+            HoneypotEvent.ignored.is_(False),
+        )
+        .group_by(HoneypotEvent.honeypot_id)
+        .subquery()
+    )
+    rows = await db.execute(
+        select(honeypot_companies.c.company_id, func.sum(per_honeypot.c.events))
+        .join(per_honeypot, per_honeypot.c.honeypot_id == honeypot_companies.c.honeypot_id)
+        .group_by(honeypot_companies.c.company_id)
+    )
+    return {company_id: int(events) for company_id, events in rows}
 
 
 async def _build_dashboard_context(
@@ -69,17 +88,21 @@ async def _build_dashboard_context(
     }
 
     now = datetime.now(UTC)
+    # Both counts in one pass over the last week.
     event_query = (
-        select(func.count()).select_from(HoneypotEvent).where(HoneypotEvent.ignored.is_(False))
+        select(
+            func.count().filter(HoneypotEvent.occurred_at >= now - timedelta(days=1)),
+            func.count(),
+        )
+        .select_from(HoneypotEvent)
+        .where(
+            HoneypotEvent.ignored.is_(False),
+            HoneypotEvent.occurred_at >= now - timedelta(days=7),
+        )
     )
     if company_ids is not None:
         event_query = event_query.where(_event_company_filter(company_ids))
-    last_24h = (
-        await db.execute(event_query.where(HoneypotEvent.occurred_at >= now - timedelta(days=1)))
-    ).scalar_one()
-    last_7d = (
-        await db.execute(event_query.where(HoneypotEvent.occurred_at >= now - timedelta(days=7)))
-    ).scalar_one()
+    last_24h, last_7d = (await db.execute(event_query)).one()
     event_stats = {"last_24h": last_24h, "last_7d": last_7d}
 
     recent_query = (
@@ -124,22 +147,18 @@ async def _build_dashboard_context(
         companies = (await db.execute(companies_query)).scalars().all()
         company_count = len(companies)
         company_breakdown = []
+        # One grouped query for every company, not one per company. A
+        # honeypot shared by two companies counts for both.
+        events_by_company = await _events_last_day_by_company(db, now)
+        honeypots_by_company: dict[uuid.UUID, list[Honeypot]] = {}
+        for honeypot in honeypots:
+            for owner in honeypot.companies:
+                honeypots_by_company.setdefault(owner.id, []).append(honeypot)
         for company in companies:
-            company_honeypots = [h for h in honeypots if company in h.companies]
+            company_honeypots = honeypots_by_company.get(company.id, [])
             company_online = sum(
                 1 for h in company_honeypots if is_online(h.last_seen_at, cutoff=offline_after)
             )
-            events_24h = (
-                await db.execute(
-                    select(func.count())
-                    .select_from(HoneypotEvent)
-                    .where(
-                        _event_company_filter({company.id}),
-                        HoneypotEvent.occurred_at >= now - timedelta(days=1),
-                        HoneypotEvent.ignored.is_(False),
-                    )
-                )
-            ).scalar_one()
             company_breakdown.append(
                 {
                     "company_id": company.id,
@@ -147,7 +166,7 @@ async def _build_dashboard_context(
                     "honeypot_count": len(company_honeypots),
                     "online_count": company_online,
                     "reachable_count": sum(1 for h in company_honeypots if h.is_reachable),
-                    "events_24h": events_24h,
+                    "events_24h": events_by_company.get(company.id, 0),
                 }
             )
 

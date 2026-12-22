@@ -160,7 +160,7 @@
     <div class="alert alert-error"><p>{{ t(request, "compare.error.pick_two") }}</p></div>
   {% endif %}
   {% if bulk_error %}
-    <div class="alert alert-error"><p>{{ bulk_error }}</p></div>
+    <div class="alert alert-error"><p>{{ message_text(request, bulk_error) }}</p></div>
   {% endif %}
   {% if power_skipped %}
     <div class="alert alert-warn">

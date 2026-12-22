@@ -31,7 +31,7 @@
   }
 
   // Fresh options from the server: show them, if the box is still in use.
-  document.addEventListener("htmx:afterSwap", (event) => {
+  document.addEventListener("htmx:after:settle", (event) => {
     const combo = comboOf(event.target);
     if (combo && event.target === listOf(combo)) {
       setOpen(combo, combo.contains(document.activeElement) && !dismissed.has(combo));

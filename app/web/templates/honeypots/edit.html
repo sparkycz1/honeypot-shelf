@@ -64,7 +64,7 @@ visudo -cf /etc/sudoers.d/{{ honeypot.username }}</code></pre>
 
   {% if errors %}
     <div class="alert alert-error">
-      {% for error in errors %}<p>{{ error }}</p>{% endfor %}
+      {% for error in errors %}<p>{{ message_text(request, error) }}</p>{% endfor %}
     </div>
   {% endif %}
 
@@ -250,7 +250,7 @@ visudo -cf /etc/sudoers.d/{{ honeypot.username }}</code></pre>
           {{ t(request, 'honeypots.edit.onboarding_hint_post') }}
         </p>
         {% if onboarding_error %}
-          <div class="alert alert-error"><p>{{ onboarding_error }}</p></div>
+          <div class="alert alert-error"><p>{{ message_text(request, onboarding_error) }}</p></div>
         {% endif %}
         {% if onboarding_output %}
           <div class="alert alert-ok">

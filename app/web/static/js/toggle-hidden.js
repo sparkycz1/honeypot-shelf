@@ -94,4 +94,4 @@ function syncAllToggles(root) {
 document.addEventListener("DOMContentLoaded", () => syncAllToggles(document));
 // htmx swaps a fragment in without a full page (re)load — re-sync
 // whatever that fragment just brought in too.
-document.body.addEventListener("htmx:afterSettle", (event) => syncAllToggles(event.target));
+document.body.addEventListener("htmx:after:settle", (event) => syncAllToggles(event.target));

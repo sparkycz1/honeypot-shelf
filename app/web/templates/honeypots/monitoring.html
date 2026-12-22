@@ -25,7 +25,8 @@
     id="monitoring-content"
     hx-get="/honeypots/{{ honeypot.id }}/monitoring-panel?{{ window_query }}"
     hx-trigger="every 30s, live-monitoring from:body, live-status from:body"
-    hx-swap="innerHTML settle:600ms"
+    hx-swap="innerHTML"
+    data-flash-swap
   >
     {% include "partials/honeypot_monitoring_content.html" %}
   </div>

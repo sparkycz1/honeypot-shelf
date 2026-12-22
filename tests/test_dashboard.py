@@ -8,6 +8,7 @@ from datetime import UTC, datetime
 from app.db.models.company import Company
 from app.db.models.honeypot import Honeypot
 from app.db.models.honeypot_event import HoneypotEvent
+from app.web.routes.dashboard import _events_last_day_by_company
 from tests.conftest import create_company
 
 
@@ -80,3 +81,16 @@ async def test_dashboard_scopes_to_own_company_for_a_company_user(
     response = await client.get("/dashboard")
     assert response.status_code == 200
     assert "Beta" not in response.text
+
+
+async def test_a_shared_honeypot_counts_for_each_of_its_companies(client, db_session_factory):
+    company_a = await create_company(db_session_factory, name="Acme")
+    company_b = await create_company(db_session_factory, name="Beta")
+    honeypot = await _add_honeypot_with_event(db_session_factory, company_a.id, "shared")
+    async with db_session_factory() as db:
+        db_honeypot = await db.get(Honeypot, honeypot.id)
+        db_honeypot.companies.append(await db.get(Company, company_b.id))
+        await db.commit()
+        now = datetime.now(UTC)
+        assert await _events_last_day_by_company(db, now) == {company_a.id: 1, company_b.id: 1}
+    assert (await client.get("/dashboard")).status_code == 200
