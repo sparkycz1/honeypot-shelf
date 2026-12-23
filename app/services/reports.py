@@ -26,7 +26,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
-from jinja2 import Environment, FileSystemLoader, StrictUndefined
+from jinja2 import Environment, FileSystemLoader, StrictUndefined, select_autoescape
 from markupsafe import Markup
 from sqlalchemy import case, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -378,11 +378,12 @@ async def build(
         and oldest is not None
         and as_aware_utc(oldest) < previous.start + timedelta(days=1)
     ):
-        data.previous_events, data.previous_attackers, _logins = await _totals(
+        before = await _totals(
             db,
             user,
             replace(filters, since=previous.start, until=previous.end - last_moment),
         )
+        data.previous_events, data.previous_attackers = before[:2]
 
     rows = [HoneypotRow(honeypot_id, name) for honeypot_id, name in covered]
     data.availability = await _fill_honeypots(db, user, filters, period, rows)
@@ -486,18 +487,15 @@ def _number(value: int) -> str:
 
 
 @lru_cache
-def _environments() -> tuple[Environment, Environment]:
-    loader = FileSystemLoader(str(_TEMPLATES))
-    html = Environment(loader=loader, autoescape=True, undefined=StrictUndefined)
-    # Plain text: escaping would print "&amp;" to the reader.
-    text = Environment(  # nosec B701
-        loader=loader,
-        autoescape=False,  # noqa: S701
+def _templates() -> Environment:
+    """HTML is escaped; plain text is not, or the reader would see "&amp;"."""
+    return Environment(
+        loader=FileSystemLoader(str(_TEMPLATES)),
+        autoescape=select_autoescape(enabled_extensions=("html",), default_for_string=True),
         undefined=StrictUndefined,
         trim_blocks=True,
         lstrip_blocks=True,
     )
-    return html, text
 
 
 def owner_locale(user: User) -> Locale:
@@ -523,13 +521,13 @@ def render(data: ReportData, locale: Locale) -> tuple[str, str, str]:
         "lang": locale.code,
         "style": Markup(_style()),  # nosec B704 - a file of this app, no user input  # noqa: S704
     }
-    html, text = _environments()
+    templates = _templates()
     subject = tr("report.subject", name=data.name, first=first, last=last)
     return (
         # A line break in a name must not start another header.
         " ".join(subject.split()),
-        text.get_template("report.txt").render(context),
-        html.get_template("report.html").render(context),
+        templates.get_template("report.txt").render(context),
+        templates.get_template("report.html").render(context),
     )
 
 

@@ -431,5 +431,6 @@ async def test_api_mirrors_the_page(client: Any, db_session_factory: Any) -> Non
         f"{url}/{named['id']}", json=one | {"is_enabled": False}, headers=headers
     )
     assert changed.json()["next_run_at"] is None
-    assert (await client.delete(f"{url}/{named['id']}", headers=headers)).status_code == 204
+    deleted = await client.delete(f"{url}/{named['id']}", headers=headers)
+    assert deleted.status_code == 204
     assert len((await client.get(url, headers=headers)).json()) == 1
