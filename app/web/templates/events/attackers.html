@@ -1,0 +1,148 @@
+{% extends "base.html" %}
+{% from "events/_tabs.html" import event_tabs %}
+{% from "partials/_quick_ranges.html" import quick_ranges %}
+{% from "partials/_event_badge.html" import event_badge, severity_legend %}
+
+{% block title %}{{ t(request, "events.attackers.title") }} — Honeypot Shelf{% endblock %}
+{% block main_class %}container-wide{% endblock %}
+
+{% block content %}
+  <div class="page-header">
+    <h1>{{ t(request, "events.attackers.title") }}</h1>
+  </div>
+  {{ event_tabs(request, "attackers") }}
+  <p class="hint">{{ t(request, "events.attackers.intro") }}</p>
+
+  {{ quick_ranges(request, "/events/attackers", query, range_key, ranges) }}
+  <form method="get" action="/events/attackers" class="search-form">
+    <input type="hidden" name="range" value="{{ range_key }}">
+    {% if filters.asn is not none %}<input type="hidden" name="asn" value="{{ filters.asn }}">{% endif %}
+    <input type="search" name="src_ip" value="{{ query.src_ip or '' }}" maxlength="64"
+           placeholder="{{ t(request, 'events.filter.src_ip') }}" aria-label="{{ t(request, 'events.filter.src_ip') }}">
+    {% if companies | length > 1 %}
+      <select name="company_id" aria-label="{{ t(request, 'events.filter.company') }}">
+        <option value="">{{ t(request, "events.filter.any_company") }}</option>
+        {% for company in companies %}
+          <option value="{{ company.id }}" {% if filters.company_id == company.id %}selected{% endif %}>{{ company.name }}</option>
+        {% endfor %}
+      </select>
+    {% endif %}
+    <input type="text" name="country" class="input-code" value="{{ query.country or '' }}" maxlength="2"
+           placeholder="{{ t(request, 'events.filter.country') }}" aria-label="{{ t(request, 'events.filter.country') }}">
+    <select name="sort" aria-label="{{ t(request, 'events.attackers.sort') }}">
+      {% for key in sorts %}
+        <option value="{{ key }}" {% if key == sort %}selected{% endif %}>{{ t(request, "events.attackers.sort." ~ key) }}</option>
+      {% endfor %}
+    </select>
+    <label class="search-form-label">
+      <input type="checkbox" name="several_honeypots" value="1" {{ 'checked' if query.several_honeypots else '' }}>
+      {{ t(request, "events.attackers.several_honeypots") }}
+    </label>
+    {% if companies | length > 1 %}
+      <label class="search-form-label">
+        <input type="checkbox" name="several_companies" value="1" {{ 'checked' if query.several_companies else '' }}>
+        {{ t(request, "events.attackers.several_companies") }}
+      </label>
+    {% endif %}
+    <button type="submit" class="button">{{ t(request, "events.filter.apply") }}</button>
+    {% if filtered %}
+      <a class="button button-secondary" href="/events/attackers">{{ t(request, "events.filter.clear") }}</a>
+    {% endif %}
+  </form>
+  {% if filters.asn is not none %}
+    <p class="hint">{{ t(request, "events.filter.provider") }}: <strong>AS{{ filters.asn }}</strong></p>
+  {% endif %}
+
+  {% if attackers %}
+    <p class="table-summary">{{ t(request, "events.attackers.total", count=total) }}</p>
+    {{ severity_legend(request) }}
+    <div class="monitoring-table-wrap">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>{{ t(request, "events.column.source") }}</th>
+            <th>{{ t(request, "events.attackers.from") }}</th>
+            <th>{{ t(request, "events.source.types") }}</th>
+            <th class="cell-number">{{ t(request, "events.source.total") }}</th>
+            <th class="cell-number">{{ t(request, "events.attackers.honeypots") }}</th>
+            {% if companies | length > 1 %}<th class="cell-number">{{ t(request, "events.attackers.companies") }}</th>{% endif %}
+            <th>{{ t(request, "events.source.first_seen") }}</th>
+            <th>{{ t(request, "events.source.last_seen") }}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for attacker in attackers %}
+            <tr>
+              <td class="cell-nowrap"><a href="/events/source/{{ attacker.src_ip | urlencode }}">{{ attacker.src_ip }}</a></td>
+              <td>
+                {% if attacker.country_code %}
+                  {{ geoip_flag(attacker.country_code) }} {{ attacker.country_name or attacker.country_code }}
+                {% elif is_internal_ip(attacker.src_ip) %}
+                  {{ t(request, "events.internal_network") }}
+                {% endif %}
+                {% if attacker.asn is not none %}
+                  <span class="hint">{{ attacker.as_name or '' }} (AS{{ attacker.asn }})</span>
+                {% elif not attacker.country_code and not is_internal_ip(attacker.src_ip) %}—{% endif %}
+              </td>
+              <td>
+                {% for event_type, count in attacker.event_types[:3] %}
+                  {{ event_badge(request, label_of(event_type), severity_of(event_type, attacker.src_ip)) }}
+                {% endfor %}
+                {% if attacker.event_types | length > 3 %}<span class="hint">+{{ attacker.event_types | length - 3 }}</span>{% endif %}
+              </td>
+              <td class="cell-number">{{ attacker.events }}</td>
+              <td class="cell-number">{{ attacker.honeypots }}</td>
+              {% if companies | length > 1 %}
+                <td class="cell-number">{% if attacker.companies > 1 %}<strong>{{ attacker.companies }}</strong>{% else %}{{ attacker.companies }}{% endif %}</td>
+              {% endif %}
+              <td class="cell-nowrap">{{ attacker.first_seen | local_time('%Y-%m-%d %H:%M') }}</td>
+              <td class="cell-nowrap">{{ attacker.last_seen | local_time('%Y-%m-%d %H:%M') }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <div class="page-header-actions">
+      {% if page > 1 %}
+        <a class="button button-secondary" href="/events/attackers?{{ query_string }}&page={{ page - 1 }}">{{ t(request, "events.attackers.previous") }}</a>
+      {% endif %}
+      <span class="hint">{{ t(request, "events.page", page=page) }}</span>
+      {% if has_more %}
+        <a class="button button-secondary" href="/events/attackers?{{ query_string }}&page={{ page + 1 }}">{{ t(request, "events.attackers.next") }}</a>
+      {% endif %}
+    </div>
+  {% else %}
+    <div class="empty-state"><p>{{ t(request, "events.attackers.none") }}</p></div>
+  {% endif %}
+
+  {% if providers %}
+    <section class="chart-card chart-card-wide monitoring-section">
+      <header class="chart-card-header">
+        <div>
+          <h2 class="chart-card-title">{{ t(request, "events.attackers.providers") }}</h2>
+          <p class="chart-card-subtitle">{{ t(request, "events.attackers.providers_hint") }}</p>
+        </div>
+      </header>
+      <div class="monitoring-table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>{{ t(request, "events.filter.provider") }}</th>
+              <th class="cell-number">{{ t(request, "events.attackers.addresses") }}</th>
+              <th class="cell-number">{{ t(request, "events.source.total") }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for provider in providers %}
+              <tr>
+                <td><a href="/events/attackers?range={{ range_key }}&asn={{ provider.asn }}{{ '&company_id=' ~ filters.company_id if filters.company_id else '' }}">{{ provider.name or '?' }} (AS{{ provider.asn }})</a></td>
+                <td class="cell-number">{{ provider.addresses }}</td>
+                <td class="cell-number">{{ provider.events }}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  {% endif %}
+{% endblock %}

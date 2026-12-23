@@ -1,0 +1,19 @@
+{# An event type, coloured by how serious it is (app.services.event_severity).
+   The meaning is in the title too, so it never rests on colour alone. #}
+{% macro event_badge(request, label, severity, href=none) %}
+  {%- set look = {"internal": "badge-error", "login": "badge-warn"}.get(severity, "") -%}
+  {%- set meaning = t(request, "events.severity." ~ severity) -%}
+  {%- if href -%}
+    <a class="badge {{ look }}" href="{{ href }}" title="{{ meaning }}">{{ label }}</a>
+  {%- else -%}
+    <span class="badge {{ look }}" title="{{ meaning }}">{{ label }}</span>
+  {%- endif -%}
+{% endmacro %}
+
+{% macro severity_legend(request) %}
+  <p class="hint severity-legend">
+    {% for name, look in (("internal", "badge-error"), ("login", "badge-warn"), ("scan", "")) %}
+      <span class="badge {{ look }}">{{ t(request, "events.severity." ~ name) }}</span>
+    {% endfor %}
+  </p>
+{% endmacro %}

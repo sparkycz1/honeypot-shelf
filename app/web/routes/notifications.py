@@ -31,9 +31,11 @@ from app.db.models.honeypot import Honeypot
 from app.db.models.notification_log import NotificationChannel, NotificationLog
 from app.db.models.notification_rule import (
     MAX_DEBOUNCE_MINUTES,
+    MAX_MULTI_HONEYPOTS,
     MAX_THROTTLE_MINUTES,
     MAX_WARRANTY_NOTICE_DAYS,
     MIN_DEBOUNCE_MINUTES,
+    MIN_MULTI_HONEYPOTS,
     MIN_WARRANTY_NOTICE_DAYS,
     NotificationRule,
     NotificationScope,
@@ -325,6 +327,22 @@ def _warranty_notice_days(raw: str, errors: list[str]) -> int:
     return days
 
 
+def _multi_honeypot_count(raw: str, errors: list[str]) -> int:
+    """On how many honeypots one address must appear; 3 when empty."""
+    text = raw.strip()
+    if not text:
+        return 3
+    try:
+        count = int(text)
+    except ValueError:
+        count = 0
+    if not MIN_MULTI_HONEYPOTS <= count <= MAX_MULTI_HONEYPOTS:
+        errors.append(
+            f"The number of honeypots must be {MIN_MULTI_HONEYPOTS} to {MAX_MULTI_HONEYPOTS}."
+        )
+    return count
+
+
 def _parse_rule_form(
     form: FormData, *, has_token: bool = False
 ) -> tuple[dict[str, object], list[uuid.UUID], list[uuid.UUID], list[str]]:
@@ -370,6 +388,9 @@ def _parse_rule_form(
             "notify_on_reboot_required",
             "notify_on_file_changed",
             "notify_on_warranty_ending",
+            "notify_on_internal_source",
+            "notify_on_event_spike",
+            "notify_on_multi_honeypot",
         )
     }
     reachability = notify_on_alert or notify_on_unavailable or notify_on_recovered
@@ -407,6 +428,7 @@ def _parse_rule_form(
                     f"The alert throttle window must be 1 to {MAX_THROTTLE_MINUTES} minutes."
                 )
 
+    multi_honeypot_count = _multi_honeypot_count(str(get("multi_honeypot_count") or ""), errors)
     warranty_notice_days = _warranty_notice_days(str(get("warranty_notice_days") or ""), errors)
 
     def _text_override(field: str) -> str | None:
@@ -425,6 +447,7 @@ def _parse_rule_form(
         "alert_event_types": alert_event_types or None,
         **health,
         "warranty_notice_days": warranty_notice_days,
+        "multi_honeypot_count": multi_honeypot_count,
         "alert_subject": _text_override("alert_subject"),
         "alert_body": _text_override("alert_body"),
         "unavailable_subject": _text_override("unavailable_subject"),

@@ -71,13 +71,16 @@ async def dashboard_trends_api(
 async def dashboard_map_api(
     db: AsyncSession = Depends(get_db),
     user: User = Depends(get_api_token_user),
+    range: str = "all",
+    company_id: str = "",
 ) -> dict[str, object]:
-    """The Map page's data: every located event source (latitude,
+    """`range` is 1h, 24h, 7d, 30d or all; `company_id` one company. The Map
+    page's data: every located event source (latitude,
     longitude, how many events), the top countries, the busiest internal
     sources, and whether a GeoIP database is installed — scoped to the
     companies this account can see, ignored events left out, exactly like
     the web Map."""
-    context = await _build_map_context(db, user)
+    context = await _build_map_context(db, user, range_key=range, company_id=company_id)
     return {
         key: context[key]
         for key in (

@@ -1,4 +1,5 @@
-"""The actual downloaded GeoIP database bytes — a singleton row, separate
+"""The actual downloaded GeoIP database bytes — one row per database
+(`SINGLETON_ID`: locations, `ASN_ID`: network providers), separate
 from `AppSettings` (which only holds the *configuration*: enabled, the two
 URLs, the refresh interval) because this table can hold a multi-megabyte
 blob and `AppSettings` is read on essentially every request
@@ -22,7 +23,9 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
 
+# The location database, and the optional one with network providers.
 SINGLETON_ID = 1
+ASN_ID = 2
 
 
 class GeoipDatabase(Base):

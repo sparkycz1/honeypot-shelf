@@ -117,6 +117,12 @@
     // a second pointer joining mid-gesture switches to pinch-zoom
     // (zooming around the pair's midpoint, factor = new/old distance).
     const pointers = new Map();
+    // A dot is a link to its events. The pointer is only captured (which
+    // sends the click to the map instead of the dot) once it has moved this
+    // far, so a click opens the link and a drag never does.
+    const DRAG_THRESHOLD = 4;
+    let start = null;
+    let dragged = false;
 
     function midpoint() {
       const pts = [...pointers.values()];
@@ -132,7 +138,10 @@
     }
 
     svg.addEventListener("pointerdown", (event) => {
-      svg.setPointerCapture(event.pointerId);
+      if (pointers.size === 0) {
+        start = { x: event.clientX, y: event.clientY };
+        dragged = false;
+      }
       pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
       viewport.classList.add("world-map-viewport-dragging");
     });
@@ -141,6 +150,12 @@
       const previous = pointers.get(event.pointerId);
       if (!previous) return;
       const current = { x: event.clientX, y: event.clientY };
+      if (!dragged) {
+        const moved = Math.hypot(current.x - start.x, current.y - start.y);
+        if (pointers.size === 1 && moved < DRAG_THRESHOLD) return;
+        dragged = true;
+        pointers.forEach((_point, id) => svg.setPointerCapture(id));
+      }
 
       if (pointers.size === 1) {
         panByClientDelta(current.x - previous.x, current.y - previous.y);
@@ -154,6 +169,18 @@
       }
       pointers.set(event.pointerId, current);
     });
+
+    svg.addEventListener(
+      "click",
+      (event) => {
+        if (!dragged) return;
+        event.preventDefault();
+        dragged = false;
+      },
+      true,
+    );
+    // The browser's own "drag this link" would swallow the pan.
+    svg.addEventListener("dragstart", (event) => event.preventDefault());
 
     function endPointer(event) {
       pointers.delete(event.pointerId);

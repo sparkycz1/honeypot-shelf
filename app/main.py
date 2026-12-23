@@ -50,6 +50,7 @@ from app.web.routes import (
     audit,
     auth,
     batches,
+    blocklist,
     branding,
     companies,
     dashboard,
@@ -273,6 +274,8 @@ def create_app() -> FastAPI:
     app.include_router(dashboard.router)
     app.include_router(map_routes.router)
     app.include_router(honeypots.router)
+    app.include_router(blocklist.router)
+    app.include_router(blocklist.feed_router)
     app.include_router(events.router)
     app.include_router(batches.router)
     app.include_router(companies.router)
@@ -298,6 +301,7 @@ def create_app() -> FastAPI:
     app.include_router(api_v1_backup.router)
     app.include_router(api_v1_dashboard.router)
     app.include_router(api_v1_events.router)
+    app.include_router(blocklist.api_router)
     app.include_router(api_v1_search.router)
     app.include_router(api_v1_account.router)
     app.include_router(users.router)

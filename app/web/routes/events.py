@@ -29,18 +29,22 @@ from app.db.models.honeypot import Honeypot
 from app.db.models.ignored_source import IgnoredSource
 from app.db.models.user import User
 from app.db.session import get_db
-from app.services import ignored_sources
+from app.services import attackers, ignored_sources
 from app.services.event_search import (
+    RANGES,
     EventFilters,
     count_events,
     event_types_seen,
     get_event,
     group_repeats,
     page_of_events,
+    parse_asn,
     parse_uuid,
+    range_start,
     reported_fields,
     source_summary,
 )
+from app.services.event_severity import severity_of
 from app.services.opencanary_logtypes import localized_logtype_label
 from app.tasks import jobs as tasks
 from app.web.routes.api_v1_events import export_response
@@ -61,23 +65,38 @@ def _local_time(raw: str) -> datetime | None:
 
 
 def _filters(
-    honeypot_id: str,
-    event_type: str,
-    src_ip: str,
-    country: str,
-    since: str,
-    until: str,
+    *,
+    honeypot_id: str = "",
+    event_type: str = "",
+    src_ip: str = "",
+    country: str = "",
+    company_id: str = "",
+    city: str = "",
+    asn: str = "",
+    range_key: str = "",
+    since: str = "",
+    until: str = "",
     include_ignored: str = "",
 ) -> EventFilters:
+    """A typed "from" or "to" wins over the quick range."""
+    typed = _local_time(since), _local_time(until)
     return EventFilters(
+        company_id=parse_uuid(company_id),
+        city=city,
+        asn=parse_asn(asn),
         honeypot_id=parse_uuid(honeypot_id),
         event_type=event_type,
         src_ip=src_ip,
         country=country,
-        since=_local_time(since),
-        until=_local_time(until),
+        since=typed[0] or (None if typed[1] else range_start(range_key)),
+        until=typed[1],
         include_ignored=bool(include_ignored),
     )
+
+
+async def _companies(db: AsyncSession, user: User) -> list[Company]:
+    """For the company filter, which an account with one company doesn't get."""
+    return list((await db.execute(companies_visible_to(user).order_by(Company.name))).scalars())
 
 
 @router.get("")
@@ -89,13 +108,29 @@ async def events_page(
     event_type: str = "",
     src_ip: str = "",
     country: str = "",
+    company_id: str = "",
+    city: str = "",
+    asn: str = "",
+    range: str = "",
     since: str = "",
     until: str = "",
     include_ignored: str = "",
     page: int = 1,
 ) -> Response:
     page = max(page, 1)
-    filters = _filters(honeypot_id, event_type, src_ip, country, since, until, include_ignored)
+    filters = _filters(
+        honeypot_id=honeypot_id,
+        event_type=event_type,
+        src_ip=src_ip,
+        country=country,
+        company_id=company_id,
+        city=city,
+        asn=asn,
+        range_key=range,
+        since=since,
+        until=until,
+        include_ignored=include_ignored,
+    )
     events, has_older = await page_of_events(db, user, filters, page)
     total = await count_events(db, user, filters)
     honeypots = (
@@ -107,6 +142,8 @@ async def events_page(
 
     # What the page was asked for, as typed — for the form, the pager and
     # the export links.
+    custom = bool(_local_time(since) or _local_time(until))
+    range_key = "" if custom else (range if range in RANGES else "all")
     query = {
         key: value
         for key, value in (
@@ -114,8 +151,12 @@ async def events_page(
             ("event_type", event_type.strip()),
             ("src_ip", src_ip.strip()),
             ("country", country.strip().upper()),
-            ("since", since.strip() if filters.since else ""),
-            ("until", until.strip() if filters.until else ""),
+            ("company_id", str(filters.company_id or "")),
+            ("city", city.strip()),
+            ("asn", "" if filters.asn is None else str(filters.asn)),
+            ("range", range_key if range_key in RANGES else ""),
+            ("since", since.strip() if custom and filters.since else ""),
+            ("until", until.strip() if custom and filters.until else ""),
             ("include_ignored", "1" if filters.include_ignored else ""),
         )
         if value
@@ -130,6 +171,11 @@ async def events_page(
             "honeypots": list(honeypots),
             "event_types": [(value, label_of(value)) for value in await event_types_seen(db, user)],
             "filters": filters,
+            "custom_range": custom,
+            "range_key": range_key,
+            "ranges": [*RANGES, "all"],
+            "companies": await _companies(db, user),
+            "severity_of": severity_of,
             "query": query,
             "query_string": urlencode(query),
             "page": page,
@@ -147,6 +193,10 @@ async def export_events(
     event_type: str = "",
     src_ip: str = "",
     country: str = "",
+    company_id: str = "",
+    city: str = "",
+    asn: str = "",
+    range: str = "",
     since: str = "",
     until: str = "",
     include_ignored: str = "",
@@ -154,7 +204,19 @@ async def export_events(
 ) -> Response:
     """The events the page shows with these filters — all of them, not one
     page — as CSV or JSON. A plain download link, like the audit log's."""
-    filters = _filters(honeypot_id, event_type, src_ip, country, since, until, include_ignored)
+    filters = _filters(
+        honeypot_id=honeypot_id,
+        event_type=event_type,
+        src_ip=src_ip,
+        country=country,
+        company_id=company_id,
+        city=city,
+        asn=asn,
+        range_key=range,
+        since=since,
+        until=until,
+        include_ignored=include_ignored,
+    )
     response = await export_response(db, user, filters, format)
     await log_event(
         db,
@@ -167,6 +229,81 @@ async def export_events(
         },
     )
     return response
+
+
+# --- Attackers: one row per address (app.services.attackers) -----------------
+
+
+@router.get("/attackers")
+async def attackers_page(
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    user: User = Depends(get_current_user),
+    src_ip: str = "",
+    country: str = "",
+    company_id: str = "",
+    asn: str = "",
+    range: str = "7d",
+    sort: str = "events",
+    several_honeypots: str = "",
+    several_companies: str = "",
+    page: int = 1,
+) -> Response:
+    page = max(page, 1)
+    range_key = range if range in RANGES or range == "all" else "7d"
+    sort = sort if sort in attackers.SORTS else "events"
+    filters = _filters(
+        src_ip=src_ip, country=country, company_id=company_id, asn=asn, range_key=range_key
+    )
+    found, has_more = await attackers.page_of_attackers(
+        db,
+        user,
+        filters,
+        page=page,
+        sort=sort,
+        min_honeypots=2 if several_honeypots else 1,
+        min_companies=2 if several_companies else 1,
+    )
+    query = {
+        key: value
+        for key, value in (
+            ("range", range_key),
+            ("src_ip", src_ip.strip()),
+            ("country", country.strip().upper()),
+            ("company_id", str(filters.company_id or "")),
+            ("asn", "" if filters.asn is None else str(filters.asn)),
+            ("sort", sort if sort != "events" else ""),
+            ("several_honeypots", "1" if several_honeypots else ""),
+            ("several_companies", "1" if several_companies else ""),
+        )
+        if value
+    }
+
+    def label_of(logtype: object) -> str:
+        return localized_logtype_label(lambda key: t(request, key), logtype)
+
+    return templates.TemplateResponse(
+        request,
+        "events/attackers.html",
+        {
+            "attackers": found,
+            "total": await attackers.count_attackers(db, user, filters),
+            "providers": await attackers.top_providers(db, user, filters),
+            "label_of": label_of,
+            "severity_of": severity_of,
+            "companies": await _companies(db, user),
+            "filters": filters,
+            "filtered": set(query) - {"range"} != set(),
+            "query": query,
+            "query_string": urlencode(query),
+            "range_key": range_key,
+            "ranges": [*RANGES, "all"],
+            "sort": sort,
+            "sorts": attackers.SORTS,
+            "page": page,
+            "has_more": has_more,
+        },
+    )
 
 
 # --- The ignore list (app.services.ignored_sources) -------------------------
@@ -310,13 +447,14 @@ async def event_source(
     def label_of(logtype: object) -> str:
         return localized_logtype_label(lambda key: t(request, key), logtype)
 
-    networks = ignored_sources._as_networks(await ignored_sources.entries_visible_to(db, user))
+    networks = ignored_sources.as_networks(await ignored_sources.entries_visible_to(db, user))
     return templates.TemplateResponse(
         request,
         "events/source.html",
         {
             "source": summary,
             "label_of": label_of,
+            "severity_of": severity_of,
             "on_ignore_list": ignored_sources.matches(summary.src_ip, networks),
             "can_ignore": user.can_write(),
         },
@@ -342,6 +480,7 @@ async def event_detail(
         {
             "event": event,
             "label": localized_logtype_label(lambda key: t(request, key), event.event_type),
+            "severity": severity_of(event.event_type, event.src_ip),
             "reported": reported_fields(event),
             "raw_json": json.dumps(event.raw, indent=2, ensure_ascii=False, sort_keys=True),
         },

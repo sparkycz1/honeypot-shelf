@@ -118,6 +118,7 @@ def build_request(
     recipient: str | None,
     subject: str,
     body: str,
+    high_priority: bool = False,
 ) -> tuple[str, dict[str, Any]]:
     """`(url, httpx2 request kwargs)` for one push — pure, so each service's
     exact request shape is testable without a network. Raises ValueError
@@ -132,14 +133,17 @@ def build_request(
         assert url is not None
         base, topic = _ntfy_request(url)
         headers = {"Authorization": f"Bearer {token}"} if token else {}
+        message: dict[str, Any] = {"topic": topic, "title": subject, "message": body}
+        if high_priority:
+            message["priority"] = 4  # of 5; the default is 3
         return base, {
-            "json": {"topic": topic, "title": subject, "message": body},
+            "json": message,
             "headers": headers,
         }
     if channel == C.GOTIFY.value:
         assert url is not None
         return f"{url.rstrip('/')}/message", {
-            "json": {"title": subject, "message": body, "priority": 5},
+            "json": {"title": subject, "message": body, "priority": 8 if high_priority else 5},
             "headers": {"X-Gotify-Key": token or ""},
         }
     if channel == C.TELEGRAM.value:
@@ -152,6 +156,7 @@ def build_request(
     if channel == C.PUSHOVER.value:
         return "https://api.pushover.net/1/messages.json", {
             "data": {
+                **({"priority": 1} if high_priority else {}),
                 "token": token,
                 "user": recipient,
                 "title": _clip(subject, _PUSHOVER_TITLE_MAX),
@@ -194,12 +199,19 @@ async def send(
     recipient: str | None,
     subject: str,
     body: str,
+    high_priority: bool = False,
 ) -> str | None:
     """Deliver one push; returns an error message, or `None` on success.
     Never raises."""
     try:
         target, kwargs = build_request(
-            channel, url=url, token=token, recipient=recipient, subject=subject, body=body
+            channel,
+            url=url,
+            token=token,
+            recipient=recipient,
+            subject=subject,
+            body=body,
+            high_priority=high_priority,
         )
         if channel in URL_CHANNELS:
             # Self-service rules: a user-supplied URL is re-checked at send

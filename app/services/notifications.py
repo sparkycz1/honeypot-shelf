@@ -111,6 +111,20 @@ _DEFAULT_TEMPLATES: dict[str, dict[str, tuple[str, str]]] = {
             "Honeypot Shelf: the warranty of {honeypot_name} ends soon",
             "{honeypot_name}: {details}. As of {timestamp}.",
         ),
+        "internal_source": (
+            "Honeypot Shelf: attack from inside the network on {honeypot_name}",
+            "An address inside the network touched {honeypot_name}. Nobody there has a "
+            "reason to, so check that device first.\n\n{details}\n\nAs of {timestamp}.",
+        ),
+        "event_spike": (
+            "Honeypot Shelf: unusually many events on {honeypot_name}",
+            "{honeypot_name} recorded {count} events in the last hour; in the past week it "
+            "was about {usual} an hour. As of {timestamp}.",
+        ),
+        "multi_honeypot": (
+            "Honeypot Shelf: the same address on several honeypots",
+            "Seen on several of your honeypots within a day:\n\n{details}\n\nAs of {timestamp}.",
+        ),
     },
     "cs": {
         "alert": (
@@ -147,6 +161,21 @@ _DEFAULT_TEMPLATES: dict[str, dict[str, tuple[str, str]]] = {
         "warranty_ending": (
             "Honeypot Shelf: záruka {honeypot_name} brzy končí",
             "{honeypot_name}: {details}. Stav k {timestamp}.",
+        ),
+        "internal_source": (
+            "Honeypot Shelf: útok zevnitř sítě na {honeypot_name}",
+            "Na {honeypot_name} sáhla adresa z vnitřní sítě. Nikdo tam k tomu nemá důvod, "
+            "proto to zařízení zkontrolujte jako první.\n\n{details}\n\nStav k {timestamp}.",
+        ),
+        "event_spike": (
+            "Honeypot Shelf: neobvykle mnoho událostí na {honeypot_name}",
+            "{honeypot_name} zaznamenal za poslední hodinu {count} událostí, za minulý týden "
+            "to bylo průměrně {usual} za hodinu. Stav k {timestamp}.",
+        ),
+        "multi_honeypot": (
+            "Honeypot Shelf: stejná adresa na více honeypotech",
+            "Během jednoho dne se objevila na více vašich honeypotech:\n\n{details}\n\n"
+            "Stav k {timestamp}.",
         ),
     },
 }
@@ -235,13 +264,25 @@ def rule_token(rule: NotificationRule) -> str | None:
 
 
 async def _send_push(
-    channel: NotificationChannel, target: str, *, token: str | None, subject: str, body: str
+    channel: NotificationChannel,
+    target: str,
+    *,
+    token: str | None,
+    subject: str,
+    body: str,
+    high_priority: bool = False,
 ) -> tuple[str | None, str]:
     """(error or None, what the history shows as the target)."""
     url = target if channel.value in push_channels.URL_CHANNELS else None
     recipient = None if url else target
     error = await push_channels.send(
-        channel.value, url=url, token=token, recipient=recipient, subject=subject, body=body
+        channel.value,
+        url=url,
+        token=token,
+        recipient=recipient,
+        subject=subject,
+        body=body,
+        high_priority=high_priority,
     )
     return error, push_channels.delivery_target(channel.value, url, recipient)
 
@@ -311,6 +352,7 @@ async def _deliver(
     webhook_payload: dict[str, Any],
     is_test: bool = False,
     token: str | None = None,
+    high_priority: bool = False,
 ) -> None:
     """Send one notification through `channel` and log the outcome —
     the single choke point every public `notify_*`/`send_test_notification`
@@ -318,7 +360,14 @@ async def _deliver(
     error: str | None = None
     success = False
     if channel.value in push_channels.PUSH_CHANNELS:
-        error, shown = await _send_push(channel, target, token=token, subject=subject, body=body)
+        error, shown = await _send_push(
+            channel,
+            target,
+            token=token,
+            subject=subject,
+            body=body,
+            high_priority=high_priority,
+        )
         if error:
             logger.warning("Failed to send %s notification to %s: %s", channel.value, shown, error)
         await _log(
@@ -338,7 +387,12 @@ async def _deliver(
             await asyncio.to_thread(send_webhook, target, webhook_payload)
         else:
             await asyncio.to_thread(
-                send_email, app_settings, to_address=target, subject=subject, body=body
+                send_email,
+                app_settings,
+                to_address=target,
+                subject=subject,
+                body=body,
+                high_priority=high_priority,
             )
         success = True
     except SmtpNotConfiguredError:
@@ -379,6 +433,7 @@ async def _dispatch_rule(
     context: dict[str, Any],
     webhook_payload: dict[str, Any],
     body_suffix: str = "",
+    high_priority: bool = False,
 ) -> bool:
     """Send one rule's notification. False when nothing was attempted (no
     target, SMTP off, or muted by a maintenance window)."""
@@ -434,6 +489,7 @@ async def _dispatch_rule(
         body=body,
         webhook_payload=webhook_payload,
         token=rule_token(rule),
+        high_priority=high_priority,
     )
     return True
 
@@ -567,6 +623,48 @@ async def notify_health(
             context=context,
             webhook_payload=webhook_payload,
         )
+
+
+async def notify_unusual(
+    db_app_settings: AppSettings,
+    *,
+    rule: NotificationRule,
+    honeypot: Honeypot,
+    kind: NotificationKind,
+    details: str,
+    extra: dict[str, object],
+    db: AsyncSession | None = None,
+) -> bool:
+    """One finding of `app.services.unusual_events`, to the rule it is for.
+    False when nothing was attempted (see `_dispatch_rule`).
+    An attack from inside the network goes out with high priority where the
+    channel knows one (email, ntfy, Gotify, Pushover)."""
+    timestamp = datetime.now(UTC).isoformat()
+    high_priority = kind == NotificationKind.INTERNAL_SOURCE
+    return await _dispatch_rule(
+        db_app_settings,
+        db,
+        rule=rule,
+        honeypot=honeypot,
+        kind=kind,
+        template_kind=kind.value,
+        context={
+            "honeypot_name": honeypot.name,
+            "details": details,
+            "timestamp": timestamp,
+            **extra,
+        },
+        webhook_payload={
+            "kind": kind.value,
+            "priority": "high" if high_priority else "normal",
+            "honeypot_id": str(honeypot.id),
+            "honeypot_name": honeypot.name,
+            "details": details,
+            "timestamp": timestamp,
+            **extra,
+        },
+        high_priority=high_priority,
+    )
 
 
 async def notify_unavailable(
@@ -726,6 +824,7 @@ __all__ = [
     "notify_alert",
     "notify_recovered",
     "notify_unavailable",
+    "notify_unusual",
     "render_template",
     "resolve_target",
     "rule_token",

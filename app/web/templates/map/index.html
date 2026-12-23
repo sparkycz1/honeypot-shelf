@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "partials/_quick_ranges.html" import quick_ranges %}
 
 {% block title %}{{ t(request, "map.title") }} — Honeypot Shelf{% endblock %}
 
@@ -8,13 +9,27 @@
   </div>
   <p class="hint">{{ t(request, "map.intro") }}</p>
 
+  {{ quick_ranges(request, "/map", query, range_key, ranges) }}
+  {% if companies | length > 1 %}
+    <form method="get" action="/map" class="search-form">
+      <input type="hidden" name="range" value="{{ range_key }}">
+      <select name="company_id" data-autosubmit aria-label="{{ t(request, 'events.filter.company') }}">
+        <option value="">{{ t(request, "events.filter.any_company") }}</option>
+        {% for company in companies %}
+          <option value="{{ company.id }}" {% if company_id == company.id %}selected{% endif %}>{{ company.name }}</option>
+        {% endfor %}
+      </select>
+      <noscript><button type="submit" class="button">{{ t(request, "events.filter.apply") }}</button></noscript>
+    </form>
+  {% endif %}
+
   {# Live-refreshed the moment a new OpenCanary event comes in anywhere in
      view — see app/web/static/js/live-updates.js and
      app/services/live_updates.py. 60s poll stays as the fallback for a
      missed/dropped push. #}
   <div
     id="map-content"
-    hx-get="/map/panel"
+    hx-get="/map/panel?{{ query_string }}"
     hx-trigger="every 60s, live-activity from:body throttle:5s"
     hx-swap="innerHTML"
     data-quiet-swap

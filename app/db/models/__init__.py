@@ -7,6 +7,7 @@ from app.db.models.api_token import ApiToken
 from app.db.models.app_settings import AppSettings
 from app.db.models.audit_log import AuditChainState, AuditLogEntry
 from app.db.models.company import Company
+from app.db.models.company_blocklist import CompanyBlocklist
 from app.db.models.company_membership import CompanyMembership
 from app.db.models.company_snapshot import CompanySnapshot
 from app.db.models.geoip_database import GeoipDatabase
@@ -36,6 +37,7 @@ from app.db.models.scheduled_task_run import ScheduledTaskRun
 from app.db.models.ssh_identity import SSHIdentity
 from app.db.models.terminal_recording import TerminalRecording
 from app.db.models.totp_recovery_code import TotpRecoveryCode
+from app.db.models.unusual_notice import UnusualNotice
 from app.db.models.user import User
 from app.db.models.user_session import UserSession
 from app.db.models.webauthn_credential import WebAuthnCredential
@@ -46,6 +48,7 @@ __all__ = [
     "AuditChainState",
     "AuditLogEntry",
     "Company",
+    "CompanyBlocklist",
     "CompanyMembership",
     "CompanySnapshot",
     "GeoipDatabase",
@@ -77,6 +80,7 @@ __all__ = [
     "Tag",
     "TerminalRecording",
     "TotpRecoveryCode",
+    "UnusualNotice",
     "User",
     "UserSession",
     "WebAuthnCredential",

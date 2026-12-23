@@ -8,9 +8,9 @@ from __future__ import annotations
 import json
 import uuid
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import func, select
+from sqlalchemy import ColumnElement, false, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql import Select
 
@@ -19,8 +19,23 @@ from app.db.models.company import Company
 from app.db.models.honeypot import Honeypot
 from app.db.models.honeypot_event import HoneypotEvent
 from app.db.models.user import User
+from app.services.geoip import get_asn_reader, lookup_provider
 
 PAGE_SIZE = 50
+
+# The quick ranges of the Events, Attackers and Map pages.
+RANGES: dict[str, timedelta] = {
+    "1h": timedelta(hours=1),
+    "24h": timedelta(hours=24),
+    "7d": timedelta(days=7),
+    "30d": timedelta(days=30),
+}
+
+
+def range_start(key: str, now: datetime | None = None) -> datetime | None:
+    """Where a quick range begins; None for "all" or an unknown one."""
+    delta = RANGES.get(key)
+    return None if delta is None else (now or datetime.now(UTC)) - delta
 
 
 @dataclass(frozen=True)
@@ -30,12 +45,16 @@ class EventFilters:
     other filter in this app."""
 
     honeypot_id: uuid.UUID | None = None
+    company_id: uuid.UUID | None = None
     event_type: str = ""
     source: str = ""
     # Substring of the source address: "203.0.113." finds a whole /24.
     src_ip: str = ""
     # ISO 3166-1 alpha-2, as stored in `HoneypotEvent.src_country_code`.
     country: str = ""
+    # City name as stored, and the network's number (autonomous system).
+    city: str = ""
+    asn: int | None = None
     since: datetime | None = None
     until: datetime | None = None
     # Events from a source on the ignore list are left out unless asked for.
@@ -45,10 +64,13 @@ class EventFilters:
     def any(self) -> bool:
         return bool(
             self.honeypot_id
+            or self.company_id
             or self.event_type
             or self.source
             or self.src_ip
             or self.country
+            or self.city
+            or self.asn is not None
             or self.since
             or self.until
             or self.include_ignored
@@ -74,37 +96,63 @@ def parse_uuid(value: str) -> uuid.UUID | None:
         return None
 
 
+def parse_asn(value: str) -> int | None:
+    """"16276" or "AS16276"; None for anything that can't be one."""
+    digits = value.strip().upper().removeprefix("AS")
+    if not (digits.isascii() and digits.isdigit()):
+        return None
+    number = int(digits[:11])
+    return number if number < 2**32 else None
+
+
 def _like(value: str) -> str:
     escaped = value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
     return f"%{escaped}%"
 
 
-def apply_filters[S: Select[HoneypotEvent]](query: S, user: User, filters: EventFilters) -> S:
-    """`query` limited to the events `user` may see and to `filters`."""
+def event_conditions(user: User, filters: EventFilters) -> list[ColumnElement[bool]]:
+    """What an event must meet to be one `user` may see and `filters` ask
+    for — also for grouped queries, which select no whole event."""
+    conditions: list[ColumnElement[bool]] = []
     company_ids = visible_company_ids(user)
     if company_ids is not None:
-        query = query.where(
+        conditions.append(
             HoneypotEvent.honeypot.has(Honeypot.companies.any(Company.id.in_(company_ids)))
         )
+    if filters.company_id is not None:
+        if company_ids is not None and filters.company_id not in company_ids:
+            # Not theirs: nothing, and no hint that a shared honeypot is in it.
+            conditions.append(false())
+        else:
+            conditions.append(
+                HoneypotEvent.honeypot.has(Honeypot.companies.any(Company.id == filters.company_id))
+            )
     if filters.honeypot_id is not None:
-        query = query.where(HoneypotEvent.honeypot_id == filters.honeypot_id)
+        conditions.append(HoneypotEvent.honeypot_id == filters.honeypot_id)
     if filters.event_type.strip():
-        query = query.where(HoneypotEvent.event_type == filters.event_type.strip())
+        conditions.append(HoneypotEvent.event_type == filters.event_type.strip())
     if filters.source.strip():
-        query = query.where(HoneypotEvent.source == filters.source.strip())
+        conditions.append(HoneypotEvent.source == filters.source.strip())
     if filters.src_ip.strip():
-        query = query.where(
-            HoneypotEvent.src_ip.ilike(_like(filters.src_ip.strip()), escape="\\")
-        )
+        conditions.append(HoneypotEvent.src_ip.ilike(_like(filters.src_ip.strip()), escape="\\"))
     if filters.country.strip():
-        query = query.where(HoneypotEvent.src_country_code == filters.country.strip().upper())
+        conditions.append(HoneypotEvent.src_country_code == filters.country.strip().upper())
+    if filters.city.strip():
+        conditions.append(HoneypotEvent.src_city_name == filters.city.strip())
+    if filters.asn is not None:
+        conditions.append(HoneypotEvent.src_asn == filters.asn)
     if filters.since is not None:
-        query = query.where(HoneypotEvent.occurred_at >= filters.since)
+        conditions.append(HoneypotEvent.occurred_at >= filters.since)
     if filters.until is not None:
-        query = query.where(HoneypotEvent.occurred_at <= filters.until)
+        conditions.append(HoneypotEvent.occurred_at <= filters.until)
     if not filters.include_ignored:
-        query = query.where(HoneypotEvent.ignored.is_(False))
-    return query
+        conditions.append(HoneypotEvent.ignored.is_(False))
+    return conditions
+
+
+def apply_filters[S: Select[HoneypotEvent]](query: S, user: User, filters: EventFilters) -> S:
+    """`query` limited to the events `user` may see and to `filters`."""
+    return query.where(*event_conditions(user, filters))
 
 
 async def page_of_events(
@@ -231,6 +279,8 @@ class SourceSummary:
     country_code: str | None
     country_name: str | None
     city_name: str | None
+    asn: int | None
+    as_name: str | None
     # (honeypot id, honeypot name, events), busiest first.
     honeypots: list[tuple[uuid.UUID, str, int]]
     # (event type, events), most frequent first.
@@ -313,6 +363,12 @@ async def source_summary(db: AsyncSession, user: User, src_ip: str) -> SourceSum
         key = (_text(username or "")[:200], _text(password or "")[:200])
         tried[key] = tried.get(key, 0) + 1
     newest = sample[0]
+    asn, as_name = newest.src_asn, newest.src_as_name
+    if asn is None:
+        # Stored before the provider database was set up.
+        provider = lookup_provider(await get_asn_reader(db), src_ip)
+        if provider is not None:
+            asn, as_name = provider.asn, provider.name
     return SourceSummary(
         src_ip=src_ip,
         total=total,
@@ -321,6 +377,8 @@ async def source_summary(db: AsyncSession, user: User, src_ip: str) -> SourceSum
         country_code=newest.src_country_code,
         country_name=newest.src_country_name,
         city_name=newest.src_city_name,
+        asn=asn,
+        as_name=as_name,
         honeypots=[
             (honeypot_id, names.get(honeypot_id, "?"), count) for honeypot_id, count in by_honeypot
         ],

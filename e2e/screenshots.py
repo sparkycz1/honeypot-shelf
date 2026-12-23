@@ -19,6 +19,7 @@ import os
 import random
 import threading
 import time
+import uuid
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
@@ -31,9 +32,8 @@ from playwright.sync_api import Page, sync_playwright
 from sqlalchemy import delete, select
 
 from app.db.models.company import Company
+from app.db.models.company_blocklist import CompanyBlocklist
 from app.db.models.company_snapshot import CompanySnapshot
-from app.db.models.geoip_database import SINGLETON_ID as GEOIP_ID
-from app.db.models.geoip_database import GeoipDatabase
 from app.db.models.honeypot import AuthMethod, Honeypot
 from app.db.models.honeypot_event import HoneypotEvent
 from app.db.models.honeypot_tag import Tag
@@ -63,6 +63,14 @@ ORIGINS = [
 # OpenCanary log types, weighted roughly like a real internet-facing decoy.
 EVENT_TYPES = ["4002"] * 8 + ["5001"] * 5 + ["3000"] * 3 + ["6001"] * 2 + ["2000", "8001", "14001"]
 
+# Made-up networks, with AS numbers reserved for documentation (RFC 5398).
+PROVIDERS = [
+    (64500, "Example Hosting"),
+    (64501, "Sample Cloud"),
+    (64502, "Demo Telecom"),
+    (64503, "Placeholder VPS"),
+]
+
 HONEYPOTS = [
     # name, company, os_id, address, reachable, OpenCanary reporting, updates
     ("acme-dmz-01", "Acme", "raspbian", "198.51.100.11", True, True, 0),
@@ -84,6 +92,8 @@ PAGES = [
     ("honeypot-monitoring", "/honeypots/{sample}/monitoring", 1300),
     ("honeypot-activity", "/honeypots/{hp}/status", 1300),
     ("events", "/events", 1000),
+    ("attackers", "/events/attackers", 1000),
+    ("blocklist", "/events/blocklist", 1000),
     ("map", "/map", 1000),
     ("scheduling-calendar", "/scheduling/calendar", 900),
     ("initialize", "/initialize", 900),
@@ -104,12 +114,17 @@ async def seed_demo() -> tuple[str, str]:
         for name in ("Globex", "Initech"):
             companies[name] = Company(name=name)
             db.add(companies[name])
-        # The Map only draws once a GeoIP database is in; the events below
-        # already carry their location, so a placeholder is enough.
-        db.add(GeoipDatabase(id=GEOIP_ID, mmdb_data=b"demo", source="upload", updated_at=now))
         tags = {name: Tag(name=name) for name in ("dmz", "office", "pilot")}
         db.add_all(tags.values())
         await db.flush()
+
+        # Each address always comes from the same place and network, and a few
+        # of them cause most of the events.
+        sources = []
+        for n in range(60):
+            place = rng.choice(ORIGINS)
+            sources.append((f"203.0.113.{n + 1}", place, rng.choice(PROVIDERS)))
+        weights = [60 / (n + 1) for n in range(60)]
 
         first_id = ""
         for name, company, os_id, address, reachable, reporting, updates in HONEYPOTS:
@@ -156,24 +171,43 @@ async def seed_demo() -> tuple[str, str]:
             if not reporting:
                 continue
             for _ in range(rng.randint(60, 160)):
-                code, country, city, lat, lon = rng.choice(ORIGINS)
+                address, place, provider = rng.choices(sources, weights)[0]
+                code, country, city, lat, lon = place
                 db.add(
                     HoneypotEvent(
                         honeypot_id=honeypot.id,
                         event_type=rng.choice(EVENT_TYPES),
                         occurred_at=now - timedelta(minutes=rng.randint(1, 24 * 60)),
-                        src_ip=f"203.0.113.{rng.randint(1, 254)}",
+                        src_ip=address,
                         src_port=rng.randint(30000, 65000),
                         dst_port=22,
                         src_country_code=code,
                         src_country_name=country,
                         src_city_name=city,
-                        src_latitude=lat + rng.uniform(-1, 1),
-                        src_longitude=lon + rng.uniform(-1, 1),
+                        src_latitude=lat,
+                        src_longitude=lon,
+                        src_asn=provider[0],
+                        src_as_name=provider[1],
                         raw={},
                         source="ssh_poll",
                     )
                 )
+
+        # Somebody inside one of the networks, too.
+        db.add_all(
+            HoneypotEvent(
+                honeypot_id=uuid.UUID(first_id),
+                event_type="4002",
+                occurred_at=now - timedelta(minutes=minutes),
+                src_ip="10.0.4.17",
+                src_port=51514,
+                dst_port=22,
+                raw={},
+                source="ssh_poll",
+            )
+            for minutes in (3, 11, 19)
+        )
+        db.add(CompanyBlocklist(company_id=companies["Acme"].id, enabled=True, min_honeypots=2))
 
         # A few schedules and a maintenance window for Scheduling's calendar.
         for name, action, cron, params, company in (

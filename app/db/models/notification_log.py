@@ -48,7 +48,10 @@ class NotificationKind(enum.StrEnum):
     FILE_CHANGED = "file_changed"
     # A honeypot's warranty ends soon — see `app.services.hardware_inventory`.
     WARRANTY_ENDING = "warranty_ending"
-
+    # Unusual attack activity — see `app.services.unusual_events`.
+    INTERNAL_SOURCE = "internal_source"
+    EVENT_SPIKE = "event_spike"
+    MULTI_HONEYPOT = "multi_honeypot"
 
 
 class NotificationLog(Base):

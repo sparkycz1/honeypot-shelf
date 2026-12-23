@@ -49,11 +49,12 @@ from pathlib import Path
 import geoip2.database
 import geoip2.errors
 import httpx2
+from sqlalchemy import delete
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.security import decrypt_secret
 from app.db.models.app_settings import AppSettings
-from app.db.models.geoip_database import SINGLETON_ID, GeoipDatabase
+from app.db.models.geoip_database import ASN_ID, SINGLETON_ID, GeoipDatabase
 
 logger = logging.getLogger(__name__)
 
@@ -83,6 +84,14 @@ class GeoLocation:
     longitude: float | None
 
 
+@dataclass(frozen=True)
+class NetworkProvider:
+    """The autonomous system an address belongs to: "AS16276", "OVH SAS"."""
+
+    asn: int
+    name: str | None
+
+
 def _extract_mmdb(data: bytes) -> bytes:
     """A source URL might serve a raw `.mmdb`, a plain gzip of one (a
     MaxMind "permalink" with `suffix=mmdb.gz`), or a gzipped tar (MaxMind's
@@ -104,7 +113,7 @@ def _extract_mmdb(data: bytes) -> bytes:
         return data  # Not a tar archive - treat as a raw .mmdb already.
 
 
-def _validate_mmdb(data: bytes) -> None:
+def _validate_mmdb(data: bytes, kind: str | None = None) -> None:
     """Opens `data` as a real GeoIP database to confirm it parses at all,
     before it's ever saved as the new `GeoipDatabase.mmdb_data` — the
     underlying C extension needs a real path, not a bytes buffer (see
@@ -115,8 +124,12 @@ def _validate_mmdb(data: bytes) -> None:
     try:
         with os.fdopen(fd, "wb") as f:
             f.write(data)
-        with geoip2.database.Reader(path):
-            pass
+        with geoip2.database.Reader(path) as reader:
+            database_type = reader.metadata().database_type
+        if kind is not None and kind not in database_type:
+            raise GeoipDownloadError(f"the file is a {database_type} database, not {kind}")
+    except GeoipDownloadError:
+        raise
     except Exception as exc:
         raise GeoipDownloadError(f"not a valid GeoIP database ({exc})") from exc
     finally:
@@ -124,15 +137,46 @@ def _validate_mmdb(data: bytes) -> None:
             Path(path).unlink()
 
 
-async def _fetch_and_validate(url: str) -> bytes:
+async def _fetch_and_validate(url: str, kind: str | None = None) -> bytes:
     async with httpx2.AsyncClient(
         timeout=_DOWNLOAD_TIMEOUT_SECONDS, follow_redirects=True
     ) as client:
         response = await client.get(url)
         response.raise_for_status()
     mmdb_bytes = _extract_mmdb(response.content)
-    _validate_mmdb(mmdb_bytes)
+    _validate_mmdb(mmdb_bytes, kind)
     return mmdb_bytes
+
+
+async def refresh_asn_database(db: AsyncSession, app_settings: AppSettings) -> GeoipDatabase:
+    """Download the optional database of network providers. Same recording
+    of the attempt, and the same exception on failure, as
+    `refresh_geoip_database`."""
+    row = await db.get(GeoipDatabase, ASN_ID)
+    if row is None:
+        row = GeoipDatabase(id=ASN_ID)
+        db.add(row)
+    row.last_attempted_at = datetime.now(UTC)
+    error: str | None = None
+    if app_settings.geoip_asn_url_encrypted is None:
+        error = "No provider database URL is configured."
+    else:
+        try:
+            mmdb_bytes = await _fetch_and_validate(
+                decrypt_secret(app_settings.geoip_asn_url_encrypted), kind="ASN"
+            )
+        except Exception as exc:
+            logger.warning("Provider database download failed: %s", exc)
+            error = f"provider database: {exc}"
+        else:
+            row.mmdb_data = mmdb_bytes
+            row.source = "primary"
+            row.updated_at = row.last_attempted_at
+    row.last_error = error
+    await db.commit()
+    if error is not None:
+        raise GeoipDownloadError(error)
+    return row
 
 
 async def refresh_geoip_database(db: AsyncSession, app_settings: AppSettings) -> GeoipDatabase:
@@ -185,6 +229,12 @@ async def refresh_geoip_database(db: AsyncSession, app_settings: AppSettings) ->
     raise GeoipDownloadError(row.last_error)
 
 
+async def remove_asn_database(db: AsyncSession) -> None:
+    """Stop using the provider database: without its address it would only
+    grow old. The caller commits; every process notices at its next check."""
+    await db.execute(delete(GeoipDatabase).where(GeoipDatabase.id == ASN_ID))
+
+
 class _ReaderCache:
     """Per-process cache of the built `geoip2.database.Reader` — the
     underlying C extension needs a real file path or descriptor, not a
@@ -194,7 +244,8 @@ class _ReaderCache:
     per lookup. Revalidated against `GeoipDatabase.updated_at` at most
     every `_RECHECK_INTERVAL` — see the module docstring."""
 
-    def __init__(self) -> None:
+    def __init__(self, database_id: int = SINGLETON_ID) -> None:
+        self._database_id = database_id
         self._reader: geoip2.database.Reader | None = None
         self._db_updated_at: datetime | None = None
         self._checked_at: datetime | None = None
@@ -206,7 +257,7 @@ class _ReaderCache:
             return self._reader
         self._checked_at = now
 
-        row = await db.get(GeoipDatabase, SINGLETON_ID)
+        row = await db.get(GeoipDatabase, self._database_id)
         if row is None or row.mmdb_data is None:
             self._reset()
             return None
@@ -246,6 +297,7 @@ class _ReaderCache:
 
 
 _cache = _ReaderCache()
+_asn_cache = _ReaderCache(ASN_ID)
 
 
 async def get_reader(db: AsyncSession) -> geoip2.database.Reader | None:
@@ -253,6 +305,33 @@ async def get_reader(db: AsyncSession) -> geoip2.database.Reader | None:
     successfully downloaded (not configured yet, or every attempt so far
     has failed)."""
     return await _cache.get(db)
+
+
+async def get_asn_reader(db: AsyncSession) -> geoip2.database.Reader | None:
+    """`get_reader` for the database of network providers."""
+    return await _asn_cache.get(db)
+
+
+def lookup_provider(
+    reader: geoip2.database.Reader | None, ip_str: str | None
+) -> NetworkProvider | None:
+    """Which network a public address belongs to; `None` for an internal or
+    unknown one, or with no database. Never raises."""
+    if reader is None or not ip_str:
+        return None
+    try:
+        if not ipaddress.ip_address(ip_str).is_global:
+            return None
+        found = reader.asn(ip_str)
+    except (ValueError, geoip2.errors.AddressNotFoundError):
+        return None
+    except Exception:
+        logger.exception("Provider lookup failed")
+        return None
+    if found.autonomous_system_number is None:
+        return None
+    name = found.autonomous_system_organization
+    return NetworkProvider(found.autonomous_system_number, name[:255] if name else None)
 
 
 def lookup(reader: geoip2.database.Reader, ip_str: str | None) -> GeoLocation | None:

@@ -41,6 +41,8 @@ from app.auth.sessions import create_session
 from app.db.base import Base
 from app.db.models.company import Company
 from app.db.models.company_snapshot import CompanySnapshot
+from app.db.models.geoip_database import SINGLETON_ID as GEOIP_ID
+from app.db.models.geoip_database import GeoipDatabase
 from app.db.models.honeypot import AuthMethod, Honeypot
 from app.db.models.honeypot_event import HoneypotEvent
 from app.db.models.honeypot_monitoring_sample import HoneypotMonitoringSample
@@ -194,10 +196,19 @@ async def seed() -> str:
                     occurred_at=at,
                     src_ip=f"203.0.113.{k + 1}",
                     src_port=40000 + k,
+                    # One place, so the map has a dot to click.
+                    src_country_code="DE",
+                    src_country_name="Germany",
+                    src_city_name="Frankfurt",
+                    src_latitude=50.1,
+                    src_longitude=8.7,
                     raw={},
                     source="ssh_poll",
                 )
             )
+        # The Map only draws once a GeoIP database is in; the events above
+        # already carry their location.
+        db.add(GeoipDatabase(id=GEOIP_ID, mmdb_data=b"demo", source="upload", updated_at=now))
         for days_ago in range(7):
             db.add(
                 CompanySnapshot(

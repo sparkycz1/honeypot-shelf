@@ -7,7 +7,22 @@ keys, tokens) — keep that in mind in any new code too.
 from __future__ import annotations
 
 import logging
+import re
 import sys
+
+# The secret part of a blocklist's address (app.services.blocklist).
+_BLOCKLIST_TOKEN = re.compile(r"/api/blocklist/[^/?\s]+")
+
+
+def _hide_blocklist_token(record: logging.LogRecord) -> bool:
+    """uvicorn logs every request's path, and a firewall downloads its list
+    every few minutes: the log must not hand out the address."""
+    if isinstance(record.args, tuple):
+        record.args = tuple(
+            _BLOCKLIST_TOKEN.sub("/api/blocklist/***", value) if isinstance(value, str) else value
+            for value in record.args
+        )
+    return True
 
 
 def configure_logging(level: str = "INFO") -> None:
@@ -26,4 +41,5 @@ def configure_logging(level: str = "INFO") -> None:
 
     # Quiet down very chatty libraries so our own messages don't get lost.
     logging.getLogger("asyncssh").setLevel(max(logging.INFO, root.level))
+    logging.getLogger("uvicorn.access").addFilter(_hide_blocklist_token)
     logging.getLogger("sqlalchemy.engine").setLevel(logging.WARNING)

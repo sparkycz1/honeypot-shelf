@@ -373,6 +373,17 @@ class AppSettings(Base):
         Integer, default=168, nullable=False
     )
 
+    # Optional second database: which network (autonomous system) an address
+    # belongs to. Same refresh interval as the one above.
+    geoip_asn_url_encrypted: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)
+
+    # Company blocklists (app.services.blocklist) may also carry addresses
+    # that attacked other companies' honeypots — the addresses only, never
+    # whose they were. Off until a superadmin switches it on.
+    blocklist_sharing: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default="false", nullable=False
+    )
+
     # --- MAC address manufacturers (Settings -> Integrations;
     # app.services.mac_vendors) — where the list a honeypot's MAC address
     # can be picked from is downloaded, and how often. Empty until a

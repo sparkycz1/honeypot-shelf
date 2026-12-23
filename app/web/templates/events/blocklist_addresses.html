@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+
+{% block title %}{{ t(request, "events.blocklist.title") }} — {{ company.name }} — Honeypot Shelf{% endblock %}
+
+{% block content %}
+  <p class="hint"><a href="/events/blocklist">← {{ t(request, "events.blocklist.title") }}</a></p>
+  <div class="page-header">
+    <h1>{{ t(request, "events.blocklist.title") }}: {{ company.name }}</h1>
+  </div>
+  <p class="table-summary">{{ t(request, "events.blocklist.count", count=total) }}</p>
+  {% if listed %}
+    <div class="monitoring-table-wrap">
+      <table class="data-table">
+        <thead><tr><th>{{ t(request, "events.ignored.network") }}</th><th></th></tr></thead>
+        <tbody>
+          {% for entry in listed %}
+            <tr>
+              <td>{% if entry.own %}<a href="/events/source/{{ entry.address | urlencode }}">{{ entry.address }}</a>{% else %}{{ entry.address }}{% endif %}</td>
+              <td>
+                {% if not entry.own %}
+                  <span class="badge">{{ t(request, "events.blocklist.shared") }}</span>
+                {% elif can_ignore %}
+                  <a href="/events/ignored?network={{ entry.address | urlencode }}">{{ t(request, "events.ignored.ignore_this") }}</a>
+                {% endif %}
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% if total > listed | length %}<p class="hint">{{ t(request, "events.blocklist.first_shown", count=listed | length) }}</p>{% endif %}
+  {% else %}
+    <div class="empty-state"><p>{{ t(request, "events.blocklist.empty") }}</p></div>
+  {% endif %}
+{% endblock %}

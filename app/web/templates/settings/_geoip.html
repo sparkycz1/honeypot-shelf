@@ -19,6 +19,20 @@
       </p>
     {% endif %}
 
+    {% if app_settings.geoip_asn_url_encrypted %}
+      <p>
+        {{ t(request, "settings.geoip.asn_status_label") }}
+        {% if asn_status and asn_status.updated_at %}
+          <span class="badge badge-ok">{{ asn_status.updated_at.strftime('%Y-%m-%d %H:%M UTC') }}</span>
+        {% else %}
+          <span class="badge badge-warn">{{ t(request, "settings.geoip.status_never") }}</span>
+        {% endif %}
+      </p>
+      {% if asn_status and asn_status.last_error %}
+        <p class="hint">{{ t(request, "settings.geoip.last_error_label") }}: {{ asn_status.last_error }}</p>
+      {% endif %}
+    {% endif %}
+
     <form method="post" action="/settings/geoip" id="geoip-form" class="form" autocomplete="off">
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
 
@@ -36,6 +50,17 @@
       <input type="text" id="geoip_backup_url" name="geoip_backup_url" autocomplete="off"
              placeholder="{{ t(request, 'settings.integrations.unchanged') if app_settings.geoip_backup_url_encrypted else t(request, 'settings.geoip.url_placeholder') }}">
       <p class="hint">{{ t(request, "settings.geoip.backup_url_hint") }}</p>
+
+      <label for="geoip_asn_url">{{ t(request, "settings.geoip.asn_url") }}</label>
+      <input type="text" id="geoip_asn_url" name="geoip_asn_url" autocomplete="off"
+             placeholder="{{ t(request, 'settings.integrations.unchanged') if app_settings.geoip_asn_url_encrypted else 'https://download.maxmind.com/geoip/databases/GeoLite2-ASN/download?suffix=tar.gz' }}">
+      <p class="hint">{{ t(request, "settings.geoip.asn_url_hint") }}</p>
+      {% if app_settings.geoip_asn_url_encrypted %}
+        <label class="checkbox-row">
+          <input type="checkbox" name="geoip_asn_remove" value="1">
+          {{ t(request, "settings.geoip.asn_remove") }}
+        </label>
+      {% endif %}
 
       <label for="geoip_refresh_interval_hours">{{ t(request, "settings.geoip.refresh_interval") }}</label>
       <input type="number" id="geoip_refresh_interval_hours" name="geoip_refresh_interval_hours"

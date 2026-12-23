@@ -1,12 +1,13 @@
 {% extends "base.html" %}
+{% from "events/_tabs.html" import event_tabs %}
 
 {% block title %}{{ t(request, "events.ignored.title") }} — Honeypot Shelf{% endblock %}
 
 {% block content %}
-  <p class="hint"><a href="/events">← {{ t(request, "nav.events") }}</a></p>
   <div class="page-header">
     <h1>{{ t(request, "events.ignored.title") }}</h1>
   </div>
+  {{ event_tabs(request, "ignored") }}
   <p class="hint">{{ t(request, "events.ignored.intro") }}</p>
 
   {% if errors %}

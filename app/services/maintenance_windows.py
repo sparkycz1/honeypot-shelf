@@ -71,7 +71,15 @@ async def active_window_for(
 
 
 # Muted only by a window that says so (`mute_alerts`).
-_SECURITY_KINDS = frozenset({NotificationKind.ALERT, NotificationKind.FILE_CHANGED})
+_SECURITY_KINDS = frozenset(
+    {
+        NotificationKind.ALERT,
+        NotificationKind.FILE_CHANGED,
+        NotificationKind.INTERNAL_SOURCE,
+        NotificationKind.EVENT_SPIKE,
+        NotificationKind.MULTI_HONEYPOT,
+    }
+)
 
 
 async def muting_window(
@@ -79,8 +87,8 @@ async def muting_window(
 ) -> MaintenanceWindow | None:
     """The active window that mutes a `kind` notification about `honeypot`,
     if any. "Unavailable"/"available again" are muted by any covering
-    window; a new-alert or a watched-file-changed notification (both
-    security signals) only by one with `mute_alerts` set; a test send
+    window; a new-alert, unusual-activity or watched-file-changed
+    notification (security signals) only by one with `mute_alerts` set; a test send
     never."""
     if kind == NotificationKind.TEST:
         return None
@@ -91,6 +99,20 @@ async def muting_window(
             continue
         return window
     return None
+
+
+async def alerts_muted_until(
+    db: AsyncSession, honeypots: list[Honeypot], now: datetime | None = None
+) -> dict[uuid.UUID, datetime]:
+    """Those `honeypots` whose alerts an active window mutes, and until when."""
+    muted: dict[uuid.UUID, datetime] = {}
+    for window in await active_windows(db, now):
+        if window.mute_alerts:
+            until = _utc(window.ends_at)
+            for honeypot in honeypots:
+                if covers(window, honeypot):
+                    muted[honeypot.id] = max(until, muted.get(honeypot.id, until))
+    return muted
 
 
 async def honeypots_paused_for_scheduling(

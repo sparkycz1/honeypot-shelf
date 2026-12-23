@@ -1,0 +1,11 @@
+{% from "partials/_tabnav.html" import render as render_tabnav %}
+{# The pages about attacks: single events, whole addresses, what to block,
+   what to ignore. #}
+{% macro event_tabs(request, active) %}
+  {{ render_tabnav([
+    ("events", t(request, "nav.events"), "/events"),
+    ("attackers", t(request, "events.attackers.title"), "/events/attackers"),
+    ("blocklist", t(request, "events.blocklist.title"), "/events/blocklist"),
+    ("ignored", t(request, "events.ignored.title"), "/events/ignored"),
+  ], active) }}
+{% endmacro %}

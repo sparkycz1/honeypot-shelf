@@ -247,6 +247,15 @@ celery_app.conf.beat_schedule = {
             seconds=_interval_settings["opencanary_log_poll_interval_seconds"]
         ),
     },
+    # Database only: attacks from inside the network, spikes, one address on
+    # several honeypots (app.services.unusual_events). Does nothing unless a
+    # notification rule asks for one of them.
+    "check-unusual-events": {
+        "task": "app.tasks.jobs.check_unusual_events",
+        "schedule": timedelta(minutes=2),
+        # A late run would only repeat what the next one checks anyway.
+        "options": {"expires": 120},
+    },
     # A no-op (not an error) when Settings -> GeoIP isn't enabled — see
     # `app.tasks.jobs._refresh_geoip_database`. Hours, not seconds, like
     # the other four sweeps above: MaxMind itself only refreshes GeoLite2

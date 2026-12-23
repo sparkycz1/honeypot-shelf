@@ -1,0 +1,16 @@
+{# Quick time ranges as a row of links (Events, Attackers, Map). `query` is
+   what the page was asked for; a range replaces its own from/to. #}
+{% macro quick_ranges(request, action, query, current, ranges) %}
+  <nav class="quick-ranges" aria-label="{{ t(request, 'monitoring.range_label') }}">
+    {% for key in ranges %}
+      {% set ns = namespace(q={}) %}
+      {% for name, value in query.items() if name not in ("range", "since", "until", "page") %}
+        {% set _ = ns.q.update({name: value}) %}
+      {% endfor %}
+      {% set _ = ns.q.update({"range": key}) %}
+      <a href="{{ action }}?{{ ns.q | urlencode }}" {% if key == current %}class="active" aria-current="true"{% endif %}>
+        {{- t(request, "events.range.all") if key == "all" else t(request, "monitoring.range." ~ key) -}}
+      </a>
+    {% endfor %}
+  </nav>
+{% endmacro %}
