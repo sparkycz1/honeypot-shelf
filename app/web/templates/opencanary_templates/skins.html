@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{% import "opencanary_templates/_skins.html" as skins %}
+
+{% block title %}{{ t(request, "canary_skins.title") }} — Honeypot Shelf{% endblock %}
+
+{% block content %}
+  <div class="page-header">
+    <h1>{{ t(request, "canary_templates.title") }}</h1>
+    <a class="button button-secondary" href="/honeypots">{{ t(request, "batches.back_to_honeypots") }}</a>
+  </div>
+  {{ skins.tabs(request, "skins") }}
+  <p class="hint">{{ t(request, "canary_skins.intro") }}</p>
+  <p class="hint">{{ t(request, "canary_skins.where") }}</p>
+
+  <section class="panel">
+    <h2>{{ t(request, "canary_skins.web") }}</h2>
+    <p class="hint">{{ t(request, "canary_skins.web_hint") }}</p>
+    <div class="skin-cards">
+      {% for skin in web_pages %}
+        <div class="skin-card">
+          {% if skin.has_files %}
+            <a href="/opencanary-templates/skins/{{ skin.key }}/preview" target="_blank" rel="noopener">
+              <img src="{{ static_url('img/skins/' ~ skin.key ~ '.png') }}" width="480" height="300" loading="lazy" alt="{{ t(request, 'canary_skins.preview_of', name=skins.skin_title(request, skin)) }}">
+            </a>
+          {% endif %}
+          <h3>{{ skins.skin_title(request, skin) }} {{ skins.source_badge(request, skin.source) }}</h3>
+          <p><code>{{ skin.key }}</code></p>
+          <p>{{ t(request, "canary_skins.about." ~ skin.key) }}</p>
+          {% if skin.key in used_by %}
+            <p class="hint">{{ t(request, "canary_skins.used_by") }}
+              {% for key in used_by[skin.key] %}<a href="/opencanary-templates?template={{ key }}">{{ t(request, "canary_templates.name." ~ key) }}</a>{% if not loop.last %}, {% endif %}{% endfor %}
+            </p>
+          {% endif %}
+        </div>
+      {% endfor %}
+    </div>
+  </section>
+
+  <section class="panel">
+    <h2>{{ t(request, "canary_skins.others") }}</h2>
+    <p class="hint">{{ t(request, "canary_skins.others_hint") }}</p>
+    {% for module, choices in services %}
+      <h3>{{ t(request, module.name_key) }}</h3>
+      <table class="data-table">
+        <thead><tr>
+          <th>{{ t(request, "honeypots.config.field.skin") }}</th>
+          <th>{{ t(request, "canary_skins.source") }}</th>
+          <th>{{ t(request, "canary_skins.says") }}</th>
+        </tr></thead>
+        <tbody>
+          {% for choice in choices %}
+            <tr>
+              <td>{{ skins.skin_title(request, choice.skin) }}</td>
+              <td>{{ skins.source_badge(request, choice.skin.source) }}</td>
+              <td>{% for value in choice.settings.values() if value not in ('', none) %}<code class="skin-text">{{ value }}</code>{% if not loop.last %}<br>{% endif %}{% else %}—{% endfor %}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    {% endfor %}
+  </section>
+{% endblock %}

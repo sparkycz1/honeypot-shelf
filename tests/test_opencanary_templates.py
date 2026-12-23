@@ -23,6 +23,7 @@ from app.i18n import get_locale
 from app.services import opencanary_templates
 from app.services.opencanary_templates import TEMPLATES, merge
 from app.ssh.opencanary_config import OPENCANARY_MODULES, build_write_command
+from app.ssh.opencanary_skins import WEB_PAGES, skin_name, skin_path
 from app.tasks import jobs
 from tests.conftest import _create_user, create_company
 
@@ -43,7 +44,8 @@ def test_templates_use_only_settings_the_editor_knows(template: Any) -> None:
     ports = []
     for key, settings in template.services.items():
         known = {field.key for field in modules[key].fields}
-        assert set(settings) <= known
+        # HTTPS sends HTTP's Server header.
+        assert set(settings) - {"http.banner"} <= known
         ports.append(template.port_of(key))
     assert None not in ports
     assert len(set(ports)) == len(ports), "two services on one port"
@@ -80,8 +82,13 @@ def _assert_opencanary_accepts(config: dict[str, Any]) -> None:
         assert re.search(r"^[3456]\.[-_~.+\w]+$", config["mysql.banner"])
     if config.get("mssql.enabled"):
         assert config["mssql.version"] in ("2008R2", "2012", "2014")
-    if config.get("http.enabled"):
-        assert config["http.skin"] in ("basicLogin", "nasLogin")
+    for service in ("http", "https"):
+        if config.get(f"{service}.enabled"):
+            key = skin_name(config[f"{service}.skin"])
+            assert key in {skin.key for skin in WEB_PAGES}
+            assert config[f"{service}.skin"] == skin_path(key)
+            # OpenCanary's own page answers "/" with an error.
+            assert key != "basicLogin"
 
 
 @pytest.mark.parametrize("template", TEMPLATES.values(), ids=lambda t: t.key)
@@ -96,7 +103,7 @@ def test_opencanary_accepts_the_result(template: Any) -> None:
     }
     merged, _left_out = merge(awkward, template, taken_ports={22222})
     _assert_opencanary_accepts(merged)
-    assert merged["tcpbanner_2.enabled"] is False
+    assert merged["tcpbanner_2.enabled"] is ("tcpbanner_2" in template.services)
     assert merged["https.port"] == 443  # in nobody's way
     for key in template.services:
         assert merged[f"{'tcpbanner_1' if key == 'tcpbanner' else key}.enabled"] is True

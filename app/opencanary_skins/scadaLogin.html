@@ -1,0 +1,44 @@
+<html>
+<head>
+<title>HMI Panel - Station 04</title>
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+<style type="text/css">
+body { background: #c0c8cc; font-family: Arial; font-size: 13px; margin: 0; }
+table.frame { width: 760px; margin: 30px auto; background: #dde3e6; border: 2px outset #eee; border-collapse: collapse; }
+td.hd { background: #003c5a; color: #fff; font-size: 17px; padding: 10px 14px; }
+td.hd font { font-size: 12px; float: right; padding-top: 4px; }
+td.nav { width: 170px; background: #b1bdc3; vertical-align: top; padding: 12px; line-height: 2.1; }
+td.body { padding: 20px 26px; vertical-align: top; height: 300px; }
+.led { display: inline-block; width: 11px; height: 11px; border-radius: 6px; background: #1fae3a; border: 1px solid #0d5c1d; }
+.led.y { background: #e8c21a; border-color: #8a7208; }
+.st td { padding: 3px 18px 3px 0; }
+.lg { border: 1px solid #8a979d; background: #eef2f4; padding: 12px; margin-top: 18px; width: 330px; }
+.lg input { margin: 2px 0 8px; }
+.er { color: #c00; font-weight: bold; }
+</style>
+</head>
+<body>
+<table class="frame">
+<tr><td class="hd" colspan="2">Process Control - Station 04 <font>PLC: RUN</font></td></tr>
+<tr>
+<td class="nav">Overview<br>Diagnostics<br>Module status<br>Alarms<br>Variables<br>Trends</td>
+<td class="body">
+<b>Station overview</b>
+<table class="st">
+<tr><td><span class="led"></span></td><td>CPU</td><td>RUN</td></tr>
+<tr><td><span class="led"></span></td><td>Pump P-101</td><td>ON</td></tr>
+<tr><td><span class="led y"></span></td><td>Valve V-204</td><td>MANUAL</td></tr>
+</table>
+<div class="lg">
+<form method="post">
+<!--STARTERR--><span class="er">Login denied</span><br><!--ENDERR-->
+Operator<br><input type="text" name="username" size="26"><br>
+Password<br><input type="password" name="password" size="26"><br>
+<input type="submit" value="Log on">
+</form>
+</div>
+</td>
+</tr>
+</table>
+</body>
+</html>

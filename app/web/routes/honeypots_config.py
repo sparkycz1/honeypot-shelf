@@ -6,7 +6,8 @@ from __future__ import annotations
 import asyncio
 import logging
 import uuid
-from typing import Any
+from collections.abc import Sequence
+from typing import Any, Literal
 from urllib.parse import urlencode
 
 # NOT the builtin `TimeoutError` — `celery.exceptions.TimeoutError` does not
@@ -30,6 +31,13 @@ from app.services import mac_vendors
 from app.services.honeypot_tags import (
     sync_module_tags,
 )
+from app.services.opencanary_templates import (
+    TEMPLATES,
+    OpenCanaryTemplate,
+    based_on,
+    merge,
+    record_applied,
+)
 from app.ssh.mac_address import InvalidMacAddressError, normalize_mac
 from app.ssh.opencanary_config import (
     OPENCANARY_MODULES,
@@ -37,6 +45,7 @@ from app.ssh.opencanary_config import (
     field_value,
     module_enabled,
 )
+from app.ssh.opencanary_skins import skin_choices
 from app.tasks import jobs as tasks
 from app.web.routes.honeypots_common import (
     _get_writable_honeypot_or_404,
@@ -77,10 +86,13 @@ async def _load_readonly_state(
 
 async def _load_opencanary_config(
     honeypot: Honeypot, app_settings: AppSettings
-) -> tuple[dict[str, Any] | None, str | None]:
-    """`(config, error)` — a fresh SSH read of `opencanary.conf`, see
+) -> tuple[dict[str, Any] | None, set[int], str | None]:
+    """`(config, taken ports, error)` — a fresh SSH read of `opencanary.conf`
+    and the ports the honeypot is managed over (two behind a port forward).
+    See
     `app.ssh.opencanary_config`'s module docstring for why this is never
     cached."""
+    ports = {honeypot.port}
     try:
         async_result = tasks.read_honeypot_opencanary_config.delay(str(honeypot.id))
         result = await asyncio.to_thread(
@@ -89,14 +101,65 @@ async def _load_opencanary_config(
         if isinstance(result, dict):
             if result.get("ok"):
                 config = result.get("config")
-                return (config if isinstance(config, dict) else {}), None
-            return None, str(result.get("error") or "Unknown error.")
+                ports.add(result.get("ssh_port") or honeypot.port)
+                return (config if isinstance(config, dict) else {}), ports, None
+            return None, ports, str(result.get("error") or "Unknown error.")
     except CeleryTimeoutError:
-        return None, "Reading the config did not finish in time."
+        return None, ports, "Reading the config did not finish in time."
     except Exception:
         logger.warning("Background job failed", exc_info=True)
-        return None, JOB_FAILED_MESSAGE
-    return None, "Unknown error."
+        return None, ports, JOB_FAILED_MESSAGE
+    return None, ports, "Unknown error."
+
+
+async def _render_config_tab(
+    request: Request,
+    db: AsyncSession,
+    honeypot: Honeypot,
+    user: User,
+    *,
+    readonly_state: str | None,
+    config: dict[str, Any] | None,
+    readonly_saved: str = "",
+    template: OpenCanaryTemplate | None = None,
+    left_out: Sequence[str] = (),
+    error: str | None = None,
+    saved: bool = False,
+    unsaved: Literal["", "refused", "unknown"] = "",
+) -> Response:
+    """`config` is what the honeypot has, unless `template` was filled in or
+    the form did not get there (`unsaved`: "refused" before anything was
+    written, or "unknown" how far it got)."""
+    is_live = config is not None and template is None and not unsaved
+    csrf_token, new_cookie = get_or_create_csrf_token(request)
+    response = templates.TemplateResponse(
+        request,
+        "honeypots/config.html",
+        {
+            "honeypot": honeypot,
+            "tabs": _honeypot_tabs(request, honeypot, user),
+            "active_tab": "config",
+            "csrf_token": csrf_token,
+            "readonly_state": readonly_state,
+            "readonly_saved": readonly_saved,
+            "opencanary_config": config,
+            "opencanary_modules": OPENCANARY_MODULES,
+            "opencanary_templates": list(TEMPLATES.values()),
+            "prefilled": template,
+            "left_out": left_out,
+            "based_on": await based_on(db, honeypot, config) if is_live and config else None,
+            "field_value": field_value,
+            "module_enabled": module_enabled,
+            "skin_choices": skin_choices,
+            "web_skin_overridden": bool((config or {}).get("http.skindir")),
+            "error": error,
+            "saved": saved,
+            "unsaved": unsaved,
+        },
+    )
+    if new_cookie:
+        set_csrf_cookie(response, new_cookie)
+    return response
 
 
 @router.get("/{honeypot_id}/config", dependencies=[need_terminal])
@@ -107,6 +170,7 @@ async def honeypot_config_tab(
     current_user: User = Depends(get_current_user),
     readonly_saved: str = "",
     readonly_error: str = "",
+    template: str = "",
 ) -> Response:
     """Honeypot config — the read-only root filesystem toggle (see
     `app.ssh.readonly`) and the OpenCanary module editor (see
@@ -122,42 +186,42 @@ async def honeypot_config_tab(
     the currently-booted state and never visibly changes right after) nor
     a real failure (e.g. a missing sudoers grant) was ever distinguishable
     from a silent no-op. Confirmed live as a real "it does nothing" bug
-    report."""
+    report.
+
+    `template` fills the module editor in with an OpenCanary template,
+    nothing written yet: services can be added and changed first."""
     honeypot = await _get_writable_honeypot_or_404(honeypot_id, db, current_user)
     app_settings = await get_or_create_app_settings(db)
 
     readonly_state: str | None = None
     opencanary_config: dict[str, Any] | None = None
+    taken_ports = {honeypot.port}
     error: str | None = readonly_error or None
     if not honeypot.host_key_fingerprint:
         error = error or "Confirm the server's key fingerprint on the Overview tab first."
     else:
         readonly_state, readonly_load_error = await _load_readonly_state(honeypot, app_settings)
-        opencanary_config, config_error = await _load_opencanary_config(honeypot, app_settings)
+        opencanary_config, taken_ports, config_error = await _load_opencanary_config(
+            honeypot, app_settings
+        )
         error = error or readonly_load_error or config_error
 
-    csrf_token, new_cookie = get_or_create_csrf_token(request)
-    response = templates.TemplateResponse(
+    chosen = TEMPLATES.get(template)
+    left_out: list[str] = []
+    if opencanary_config is not None and chosen is not None:
+        opencanary_config, left_out = merge(opencanary_config, chosen, taken_ports=taken_ports)
+    return await _render_config_tab(
         request,
-        "honeypots/config.html",
-        {
-            "honeypot": honeypot,
-            "tabs": _honeypot_tabs(request, honeypot, current_user),
-            "active_tab": "config",
-            "csrf_token": csrf_token,
-            "readonly_state": readonly_state,
-            "readonly_saved": readonly_saved if readonly_saved in ("enable", "disable") else "",
-            "opencanary_config": opencanary_config,
-            "opencanary_modules": OPENCANARY_MODULES,
-            "field_value": field_value,
-            "module_enabled": module_enabled,
-            "error": error,
-            "saved": False,
-        },
+        db,
+        honeypot,
+        current_user,
+        readonly_state=readonly_state,
+        readonly_saved=readonly_saved if readonly_saved in ("enable", "disable") else "",
+        config=opencanary_config,
+        template=chosen,
+        left_out=left_out,
+        error=error,
     )
-    if new_cookie:
-        set_csrf_cookie(response, new_cookie)
-    return response
 
 
 @router.post(
@@ -181,18 +245,31 @@ async def save_honeypot_opencanary_config_endpoint(
 
     error: str | None = None
     saved = False
+    unsaved: Literal["", "refused", "unknown"] = ""
+    template: OpenCanaryTemplate | None = None
+    left_out: list[str] = []
     readonly_state: str | None = None
     opencanary_config: dict[str, Any] | None = None
     if not honeypot.host_key_fingerprint:
         error = "Confirm the server's key fingerprint on the Overview tab first."
     else:
-        current_config, read_error = await _load_opencanary_config(honeypot, app_settings)
+        current_config, taken_ports, read_error = await _load_opencanary_config(
+            honeypot, app_settings
+        )
         if read_error or current_config is None:
             error = read_error or "Could not read the current config."
         else:
             form = await request.form()
             form_values = {k: str(v) for k, v in form.multi_items() if isinstance(v, str)}
+            template = TEMPLATES.get(form_values.get("template", ""))
+            if template is not None:
+                # What the form doesn't show, such as a fifth TCP banner,
+                # follows the template too.
+                current_config, left_out = merge(
+                    current_config, template, taken_ports=taken_ports
+                )
             updated_config = apply_form_to_config(current_config, form_values)
+            refused = False
             try:
                 async_result = tasks.write_honeypot_opencanary_config.delay(
                     str(honeypot.id), updated_config
@@ -210,18 +287,26 @@ async def save_honeypot_opencanary_config_endpoint(
                         # manually-added tag. See that function's own
                         # docstring for how it tells the two apart.
                         await sync_module_tags(db, honeypot, updated_config)
+                        if template is not None:
+                            await record_applied(db, honeypot, current_user, template, left_out)
                     else:
                         error = str(result.get("error") or "Unknown error.")
+                        refused = bool(result.get("invalid"))
             except CeleryTimeoutError:
                 error = "Applying the config did not finish in time."
             except Exception:
                 logger.warning("Background job failed", exc_info=True)
                 error = JOB_FAILED_MESSAGE
 
+            if not saved:
+                # Keep what was filled in; the reason is shown above it.
+                opencanary_config = updated_config
+                unsaved = "refused" if refused else "unknown"
+
         readonly_state, readonly_error = await _load_readonly_state(honeypot, app_settings)
         error = error or readonly_error
         if opencanary_config is None:
-            opencanary_config, _ = await _load_opencanary_config(honeypot, app_settings)
+            opencanary_config, _ports, _ = await _load_opencanary_config(honeypot, app_settings)
 
     await log_event(
         db,
@@ -232,30 +317,26 @@ async def save_honeypot_opencanary_config_endpoint(
         target_type="honeypot",
         target_id=honeypot.id,
         target_label=honeypot.name,
-        details={"error": error} if error else None,
+        details={
+            **({"template": template.key} if template else {}),
+            **({"error": error} if error else {}),
+        }
+        or None,
     )
 
-    csrf_token, new_cookie = get_or_create_csrf_token(request)
-    response = templates.TemplateResponse(
+    return await _render_config_tab(
         request,
-        "honeypots/config.html",
-        {
-            "honeypot": honeypot,
-            "tabs": _honeypot_tabs(request, honeypot, current_user),
-            "active_tab": "config",
-            "csrf_token": csrf_token,
-            "readonly_state": readonly_state,
-            "opencanary_config": opencanary_config,
-            "opencanary_modules": OPENCANARY_MODULES,
-            "field_value": field_value,
-            "module_enabled": module_enabled,
-            "error": error,
-            "saved": saved,
-        },
+        db,
+        honeypot,
+        current_user,
+        readonly_state=readonly_state,
+        config=opencanary_config,
+        # Still only what the form holds, when it was refused.
+        template=None if saved else template,
+        error=error,
+        saved=saved,
+        unsaved=unsaved,
     )
-    if new_cookie:
-        set_csrf_cookie(response, new_cookie)
-    return response
 
 
 @router.post(

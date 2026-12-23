@@ -38,6 +38,7 @@ PAGES = [
     "/batches",
     "/honeypots/hardware",
     "/opencanary-templates",
+    "/opencanary-templates/skins",
     "/events",
     "/events?src_ip=203.0.113.",
     "/events/source/203.0.113.1",
@@ -230,10 +231,50 @@ def _first_href(page: Any, list_path: str, prefix: str) -> str:
 
 def test_honeypot_tabs_load_without_browser_errors(page: Any) -> None:
     honeypot = _first_href(page, "/honeypots", "/honeypots/")
-    # Not Terminal or Config: both open an SSH session to the honeypot.
-    for tab in ("", "/monitoring", "/status", "/history", "/updates", "/logs", "/files"):
+    # Not Terminal: it opens an SSH session to the honeypot.
+    for tab in (
+        "", "/monitoring", "/status", "/history", "/updates", "/logs", "/files",
+        "/config", "/config?template=mail_server",
+    ):
         _open(page, honeypot + tab)
         _assert_fits(page, tab or "overview")
+
+
+def test_choosing_a_skin_fills_in_its_settings(page: Any) -> None:
+    honeypot = _first_href(page, "/honeypots", "/honeypots/")
+    _open(page, honeypot + "/config?template=linux_web")
+
+    def field(name: str) -> Any:
+        return page.locator(f'[name="{name}"]')
+
+    def open_module(name: str) -> Any:
+        module = page.locator("details.opencanary-module", has=field(name))
+        module.evaluate("module => { module.open = true }")
+        return module
+
+    # A web page brings its Server header, a badge and a preview along.
+    web = open_module("http.port")
+    field("http.skin").select_option("printerLogin")
+    assert web.locator("[data-skin-source]").inner_text() == "Honeypot Shelf"
+    banner = field("http.banner").input_value()
+    assert banner and "Apache" not in banner
+    with page.context.expect_page() as opened:
+        web.locator("[data-skin-preview]").click()
+    preview = opened.value
+    preview.wait_for_load_state()
+    assert preview.locator("input[type=password]").count() == 1
+    preview.close()
+
+    # A banner chosen from the list, then edited: no longer that skin.
+    port = open_module("tcpbanner_1.port")
+    skins = port.locator("select[data-skin-picker]")
+    skins.select_option("tcp-smtp")
+    assert field("tcpbanner_1.port").input_value() == "25"
+    assert "ESMTP" in field("tcpbanner_1.initbanner").input_value()
+    field("tcpbanner_1.initbanner").fill("220 something else")
+    assert skins.input_value() == ""
+    assert not port.locator("[data-skin-source]").is_visible()
+    assert page.problems == []
 
 
 def test_detail_pages_load_without_browser_errors(page: Any) -> None:

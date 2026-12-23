@@ -35,7 +35,13 @@ from app.ssh.canary_activity import parse_read_output
 from app.ssh.facts import parse_facts_output
 from app.ssh.logs import is_path_allowed, parse_directory_listing
 from app.ssh.monitoring import parse_monitoring_output
-from app.ssh.opencanary_config import OPENCANARY_MODULES, field_value, parse_config
+from app.ssh.opencanary_config import (
+    OPENCANARY_MODULES,
+    field_value,
+    parse_config,
+    problems,
+    settle,
+)
 from app.ssh.packages import parse_packages_output
 from app.ssh.platform_detect import UnsupportedPlatformError, parse_detect_output
 from app.ssh.readiness import parse_readiness_output
@@ -150,6 +156,7 @@ def opencanary_config(data: bytes) -> None:
     for module in OPENCANARY_MODULES:
         for field_def in module.fields:
             field_value(config, field_def)
+    problems(settle(config), managed_over=22)
 
 
 def ssh_keys(data: bytes) -> None:

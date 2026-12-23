@@ -38,6 +38,8 @@ class OpenCanaryDeployment(Base):
     # Services of the template left off, because the honeypot is managed
     # over the port they would need (comma-separated module keys).
     left_out: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    # Detectors switched on along with it (`opencanary_templates.EXTRAS`).
+    extras: Mapped[str | None] = mapped_column(String(64), nullable=True)
     created_by: Mapped[str] = mapped_column(String(255), nullable=False)
     created_at: Mapped[datetime] = mapped_column(
         server_default=func.now(), nullable=False, index=True

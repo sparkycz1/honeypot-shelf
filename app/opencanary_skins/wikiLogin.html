@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html class="client-nojs" lang="en" dir="ltr">
+<head>
+<meta charset="UTF-8">
+<title>Log in - Internal Documentation</title>
+<style>
+body { background: #f6f6f6; font-family: sans-serif; margin: 0; color: #202122; }
+#sidebar { position: absolute; width: 160px; padding: 24px 0 0 18px; font-size: 13px; line-height: 2; color: #0645ad; }
+#sidebar strong { display: block; color: #54595d; font-weight: normal; border-bottom: 1px solid #c8ccd1; margin: 0 14px 4px 0; }
+#main { margin-left: 178px; background: #fff; border: 1px solid #a7d7f9; border-right: 0; padding: 20px 28px 40px; min-height: 480px; }
+h1 { font: 28px "Linux Libertine", Georgia, Times, serif; border-bottom: 1px solid #a2a9b1; margin: 0 0 18px; }
+fieldset { border: 0; padding: 0; width: 290px; }
+fieldset label { display: block; font-weight: bold; font-size: 14px; padding: 8px 0 4px; }
+fieldset input { width: 100%; box-sizing: border-box; padding: 7px; border: 1px solid #a2a9b1; border-radius: 2px; }
+fieldset button { width: 100%; margin-top: 14px; padding: 9px; background: #36c; color: #fff; border: 1px solid #36c; border-radius: 2px; font-weight: bold; }
+.errorbox { width: 268px; border: 1px solid #d33; background: #fee7e6; padding: 10px; font-size: 14px; }
+</style>
+</head>
+<body>
+<div id="sidebar"><strong>Navigation</strong>Main page<br>Recent changes<br>Servers<br>Network<br>Procedures<br>Help</div>
+<div id="main">
+<h1>Log in</h1>
+<p>You must log in to read pages on this site.</p>
+<!--STARTERR--><div class="errorbox">Incorrect username or password entered. Please try again.</div><!--ENDERR-->
+<form method="post" name="userlogin"><fieldset>
+<label for="n1">Username</label><input id="n1" name="username" size="20" placeholder="Enter your username">
+<label for="n2">Password</label><input id="n2" name="password" size="20" type="password" placeholder="Enter your password">
+<button type="submit">Log in</button>
+</fieldset></form>
+</div>
+</body>
+</html>

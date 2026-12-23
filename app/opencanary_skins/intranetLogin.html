@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8" />
+    <title>Employee Portal</title>
+    <style>
+        body { background: #ffffff; margin: 0; font-family: "Segoe UI", Arial, sans-serif; font-size: 14px; color: #323130; }
+        header { height: 48px; background: #0b5394; color: #fff; line-height: 48px; padding-left: 24px; font-size: 17px; }
+        .page { display: flex; max-width: 940px; margin: 48px auto; }
+        .news { flex: 1; padding-right: 48px; }
+        .news h2 { font-weight: 400; font-size: 24px; margin: 0 0 18px; }
+        .news li { margin-bottom: 9px; }
+        .signin { width: 300px; border: 1px solid #d2d0ce; padding: 24px; }
+        .signin h3 { margin: 0 0 14px; font-weight: 600; font-size: 16px; }
+        .signin label { display: block; margin: 10px 0 4px; }
+        .signin input { width: 100%; box-sizing: border-box; padding: 6px 8px; border: 1px solid #8a8886; font: inherit; }
+        .signin input[type=submit] { width: auto; margin-top: 16px; padding: 6px 22px; background: #0b5394; border-color: #0b5394; color: #fff; }
+        .signin .error { color: #a4262c; margin: 0; }
+        footer { text-align: center; color: #979593; font-size: 12px; }
+    </style>
+</head>
+<body>
+    <header>Employee Portal</header>
+    <div class="page">
+        <div class="news">
+            <h2>Welcome</h2>
+            <ul>
+                <li>Payslips and attendance</li>
+                <li>Leave requests and approvals</li>
+                <li>Company documents and forms</li>
+                <li>IT service desk</li>
+            </ul>
+        </div>
+        <div class="signin">
+            <h3>Sign in with your domain account</h3>
+            <!--STARTERR--><p class="error">The user name or password is not correct.</p><!--ENDERR-->
+            <form method="post">
+                <label for="username">User name (DOMAIN\user)</label>
+                <input type="text" id="username" name="username" />
+                <label for="password">Password</label>
+                <input type="password" id="password" name="password" />
+                <input type="submit" value="Sign in" />
+            </form>
+        </div>
+    </div>
+    <footer>For internal use only</footer>
+</body>
+</html>

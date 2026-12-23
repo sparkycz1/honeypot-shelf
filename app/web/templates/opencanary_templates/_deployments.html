@@ -15,8 +15,12 @@
         {% for row in deployments %}
           <tr>
             <td>{{ row.deployment.created_at | local_time('%Y-%m-%d %H:%M %Z') }}</td>
-            <td><a href="/honeypots/{{ row.deployment.honeypot_id }}">{{ row.deployment.honeypot.name }}</a></td>
-            <td>{{ t(request, "canary_templates.name." ~ row.deployment.template) }}</td>
+            <td><a href="/honeypots/{{ row.deployment.honeypot_id }}">{{ row.deployment.honeypot.name }}</a>
+              {% if row.status == 'succeeded' %}<div class="table-summary"><a href="/honeypots/{{ row.deployment.honeypot_id }}/config">{{ t(request, "canary_templates.tune") }}</a></div>{% endif %}
+            </td>
+            <td>{{ t(request, "canary_templates.name." ~ row.deployment.template) }}
+              {% for extra in row.extras %}<div class="table-summary">+ {{ t(request, "canary_templates.extra." ~ extra) }}</div>{% endfor %}
+            </td>
             <td>
               <span class="badge {{ {'succeeded': 'badge-ok', 'failed': 'badge-error'}.get(row.status, '') }}">{{ t(request, "canary_templates.status." ~ row.status) }}</span>
               {% if row.error %}<div class="table-summary">{{ message_text(request, row.error) }}</div>{% endif %}

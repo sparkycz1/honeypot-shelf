@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="robots" content="noindex, nofollow">
+<title>Remote Access Portal</title>
+<style>
+html, body { height: 100%; margin: 0; }
+body { background: linear-gradient(160deg, #1b2735, #34495e); font-family: "Segoe UI", Tahoma, sans-serif; display: flex; align-items: center; justify-content: center; }
+#portal { width: 390px; background: #f7f8fa; border-top: 6px solid #c0392b; padding: 34px 38px 28px; }
+#portal h2 { margin: 0 0 4px; font-weight: 600; font-size: 21px; color: #222; }
+#portal .sub { margin: 0 0 24px; color: #7b8691; font-size: 13px; }
+#portal input[type=text], #portal input[type=password] { width: 100%; box-sizing: border-box; padding: 11px 12px; margin: 0 0 12px; border: 1px solid #cfd6dd; background: #fff; font-size: 14px; }
+#portal input[type=submit] { width: 100%; padding: 12px; background: #c0392b; border: none; color: #fff; font-size: 14px; letter-spacing: .5px; cursor: pointer; }
+#err { background: #fff3cd; border: 1px solid #ffe08a; padding: 9px 12px; margin-bottom: 14px; color: #7a5b00; font-size: 13px; }
+#legal { margin-top: 22px; font-size: 11px; color: #97a1ab; line-height: 1.5; }
+</style>
+</head>
+<body>
+<div id="portal">
+  <h2>Remote Access Portal</h2>
+  <p class="sub">SSL VPN &middot; Please sign in to continue</p>
+  <!--STARTERR--><div id="err">Permission denied. Check your credentials and try again.</div><!--ENDERR-->
+  <form method="POST" name="vpnform">
+    <input type="text" name="username" placeholder="Username" autofocus>
+    <input type="password" name="password" placeholder="Password">
+    <input type="submit" value="Sign in">
+  </form>
+  <div id="legal">Access is restricted to authorised employees. All sessions are logged and monitored.</div>
+</div>
+</body>
+</html>

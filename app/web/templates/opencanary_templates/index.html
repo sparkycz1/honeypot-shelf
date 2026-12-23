@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% import "opencanary_templates/_skins.html" as skins %}
 
 {% block title %}{{ t(request, "canary_templates.title") }} — Honeypot Shelf{% endblock %}
 
@@ -7,7 +8,14 @@
     <h1>{{ t(request, "canary_templates.title") }}</h1>
     <a class="button button-secondary" href="/honeypots">{{ t(request, "batches.back_to_honeypots") }}</a>
   </div>
+  {{ skins.tabs(request, "templates") }}
   <p class="hint">{{ t(request, "canary_templates.intro") }}</p>
+  <section class="panel">
+    <h2>{{ t(request, "canary_templates.how") }}</h2>
+    <ol class="steps">
+      {% for step in range(1, 5) %}<li>{{ t(request, "canary_templates.how_" ~ step) }}</li>{% endfor %}
+    </ol>
+  </section>
 
   {% if errors %}
     <div class="alert alert-error">{% for error in errors %}<p>{{ message_text(request, error) }}</p>{% endfor %}</div>
@@ -25,18 +33,51 @@
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
       <fieldset>
         <legend>{{ t(request, "canary_templates.choose") }}</legend>
+        <div class="template-cards">
         {% for template in opencanary_templates %}
-          <label class="checkbox-row">
-            <input type="radio" name="template" value="{{ template.key }}" required {% if template.key == template_key %}checked{% endif %}>
-            <span>
-              <strong>{{ t(request, "canary_templates.name." ~ template.key) }}</strong><br>
+          <div class="template-card">
+            <label class="checkbox-row">
+              <input type="radio" name="template" value="{{ template.key }}" required {% if template.key == template_key %}checked{% endif %}>
+              <strong>{{ t(request, "canary_templates.name." ~ template.key) }}</strong>
+            </label>
+            <p>{{ t(request, "canary_templates.about." ~ template.key) }}</p>
+            <p>
               {% for key, port in template.shown_services %}
-                <span class="badge">{{ t(request, "honeypots.config.module." ~ key) }}{% if port %} · {{ port }}{% endif %}</span>
+                <span class="badge badge-plain">{{ skins.service_title(request, template, key) }}{% if port %} · {{ port }}{% endif %}</span>
               {% endfor %}
-            </span>
+            </p>
+            <details>
+              <summary>{{ t(request, "canary_templates.details") }}</summary>
+              <dl class="template-services">
+                {% for key, port in template.shown_services %}
+                  {% set skin = template.skin_of(key) %}
+                  <dt>{{ skins.service_title(request, template, key) }}{% if port %} · {{ port }}{% endif %}</dt>
+                  <dd>
+                    {% if skin %}
+                      {{ skins.skin_title(request, skin) }} {{ skins.source_badge(request, skin.source) }}
+                      {% if skin.has_files %}<a href="/opencanary-templates/skins/{{ skin.key }}/preview" target="_blank" rel="noopener">{{ t(request, "canary_skins.preview") }}</a>{% endif %}
+                    {% else %}
+                      {{ t(request, "canary_templates.no_skin") }}
+                    {% endif %}
+                  </dd>
+                {% endfor %}
+              </dl>
+            </details>
+          </div>
+        {% endfor %}
+        </div>
+        <p class="hint">{{ t(request, "canary_templates.what_changes") }}</p>
+      </fieldset>
+
+      <fieldset>
+        <legend>{{ t(request, "canary_templates.extras") }}</legend>
+        {% for extra in all_extras %}
+          <label class="checkbox-row">
+            <input type="checkbox" name="extras" value="{{ extra }}" {% if extra in extras %}checked{% endif %}>
+            <span><strong>{{ t(request, "canary_templates.extra." ~ extra) }}</strong><br><span class="hint">{{ t(request, "canary_templates.extra_hint." ~ extra) }}</span></span>
           </label>
         {% endfor %}
-        <p class="hint">{{ t(request, "canary_templates.what_changes") }}</p>
+        <p class="hint">{{ t(request, "canary_templates.extras_hint") }}</p>
       </fieldset>
 
       <fieldset>
