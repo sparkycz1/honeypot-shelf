@@ -316,6 +316,10 @@ celery_app.conf.beat_schedule = {
         "task": "app.tasks.jobs.purge_old_notification_logs",
         "schedule": crontab(hour=2, minute=17),
     },
+    "purge-old-pending-honeypots": {
+        "task": "app.tasks.jobs.purge_old_pending_honeypots",
+        "schedule": crontab(hour=2, minute=18),
+    },
     "record-company-snapshots": {
         "task": "app.tasks.jobs.record_company_snapshots",
         "schedule": crontab(hour=0, minute=10),

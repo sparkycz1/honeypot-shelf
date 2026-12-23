@@ -31,7 +31,10 @@ from starlette.background import BackgroundTask
 from app.audit import client_ip, log_event, verify_chain
 from app.auth import session_policy
 from app.auth.dependencies import require_superadmin
-from app.auth.sessions import clear_session_cookie
+from app.auth.reauth import ensure_recent_for_policy, recent_auth_or_back_to, require_recent_auth
+from app.auth.second_factor import users_without_second_factor
+from app.auth.session_policy import SecondFactorRule
+from app.auth.sessions import clear_session_cookie, revoke_idle_sessions
 from app.core.app_settings import get_or_create_app_settings
 from app.core.config import get_settings
 from app.core.csrf import get_or_create_csrf_token, set_csrf_cookie, verify_csrf
@@ -137,6 +140,9 @@ async def _render_settings(
         )
         context["netbird_log"] = netbird.tail_log()
         context["wireguard_log"] = wireguard.tail_log()
+    if tab == "security":
+        context["second_factor_rules"] = list(SecondFactorRule)
+        context["users_without_second_factor"] = await users_without_second_factor(db)
     if tab == "backup":
         context["stored_backups"] = auto_backup.list_backups()
         context["auto_backup_limits"] = auto_backup
@@ -320,10 +326,14 @@ SIGN_IN_POLICY_LIMITS: dict[str, tuple[int, int]] = {
     "session_absolute_max_hours": (1, 8760),
     "login_max_failed_attempts": (1, 100),
     "login_lockout_minutes": (1, 1440),
+    "reauth_minutes": (1, 1440),
 }
 
 
-@router.post("/sign-in-policy", dependencies=[Depends(verify_csrf)])
+@router.post(
+    "/sign-in-policy",
+    dependencies=[Depends(verify_csrf), recent_auth_or_back_to("/settings?tab=security")],
+)
 async def update_sign_in_policy(
     request: Request,
     db: AsyncSession = Depends(get_db),
@@ -332,6 +342,10 @@ async def update_sign_in_policy(
     login_max_failed_attempts: str = Form(""),
     login_lockout_minutes: str = Form(""),
     login_allowed_networks: str = Form(""),
+    session_idle_timeout_enabled: bool = Form(False),
+    second_factor_required: SecondFactorRule = Form(SecondFactorRule.OFF),
+    reauth_enabled: bool = Form(False),
+    reauth_minutes: str = Form(""),
 ) -> Response:
     """Settings -> Security's sign-in policy (`app.auth.session_policy`).
 
@@ -349,6 +363,7 @@ async def update_sign_in_policy(
         ("login_max_failed_attempts", login_max_failed_attempts,
          "settings.security.max_failed_attempts"),
         ("login_lockout_minutes", login_lockout_minutes, "settings.security.lockout_minutes"),
+        ("reauth_minutes", reauth_minutes, "settings.security.reauth_minutes"),
     ):
         minimum, maximum = SIGN_IN_POLICY_LIMITS[name]
         value, error = _parse_bounded_int(
@@ -371,8 +386,22 @@ async def update_sign_in_policy(
     if errors:
         return await _render_settings(request, db, errors, tab="security")
 
+    if reauth_enabled and not app_settings.reauth_enabled:
+        # Whoever switches it on proves first that they can pass it, so an
+        # account whose provider can't confirm anything isn't locked out.
+        ensure_recent_for_policy(
+            request, minutes=values["reauth_minutes"], back="/settings?tab=security"
+        )
+    await revoke_idle_sessions(db)
     for name, value in values.items():
         setattr(app_settings, name, value)
+    switches = {
+        "session_idle_timeout_enabled": session_idle_timeout_enabled,
+        "second_factor_required": second_factor_required.value,
+        "reauth_enabled": reauth_enabled,
+    }
+    for name, switch in switches.items():
+        setattr(app_settings, name, switch)
     app_settings.login_allowed_networks = "\n".join(str(n) for n in networks) or None
     await db.commit()
     session_policy.invalidate()
@@ -382,7 +411,7 @@ async def update_sign_in_policy(
         request=request,
         action="settings.sign_in_policy.update",
         summary="Updated the sign-in policy",
-        details={**values, "login_allowed_networks": [str(n) for n in networks]},
+        details={**values, **switches, "login_allowed_networks": [str(n) for n in networks]},
     )
     return RedirectResponse(url="/settings?tab=security", status_code=status.HTTP_303_SEE_OTHER)
 
@@ -634,7 +663,10 @@ async def verify_audit_chain(request: Request, db: AsyncSession = Depends(get_db
     return await _render_settings(request, db, [], tab="security", verify_result=result)
 
 
-@router.post("/ssh-key/generate", dependencies=[Depends(verify_csrf)])
+@router.post(
+    "/ssh-key/generate",
+    dependencies=[Depends(verify_csrf), recent_auth_or_back_to("/settings?tab=general")],
+)
 async def generate_ssh_key(request: Request, db: AsyncSession = Depends(get_db)) -> Response:
     identity = await generate_pending_identity(db)
     await log_event(
@@ -646,7 +678,10 @@ async def generate_ssh_key(request: Request, db: AsyncSession = Depends(get_db))
     return RedirectResponse(url="/settings?tab=general", status_code=status.HTTP_303_SEE_OTHER)
 
 
-@router.post("/ssh-key/activate", dependencies=[Depends(verify_csrf)])
+@router.post(
+    "/ssh-key/activate",
+    dependencies=[Depends(verify_csrf), recent_auth_or_back_to("/settings?tab=general")],
+)
 async def activate_ssh_key(request: Request, db: AsyncSession = Depends(get_db)) -> Response:
     try:
         identity = await activate_pending_identity(db)
@@ -682,7 +717,10 @@ async def discard_ssh_key(request: Request, db: AsyncSession = Depends(get_db)) 
 _PUSH_WAIT_SECONDS = 60
 
 
-@router.post("/ssh-key/push", dependencies=[Depends(verify_csrf)])
+@router.post(
+    "/ssh-key/push",
+    dependencies=[Depends(verify_csrf), recent_auth_or_back_to("/settings?tab=general")],
+)
 async def push_ssh_key(request: Request, db: AsyncSession = Depends(get_db)) -> Response:
     """Assisted alternative to copying the pending public key onto every
     honeypot by hand: run the append-to-authorized_keys command over SSH,
@@ -760,7 +798,10 @@ async def push_ssh_key(request: Request, db: AsyncSession = Depends(get_db)) -> 
     )
 
 
-@router.post("/ldap", dependencies=[Depends(verify_csrf)])
+@router.post(
+    "/ldap",
+    dependencies=[Depends(verify_csrf), recent_auth_or_back_to("/settings?tab=integrations")],
+)
 async def update_ldap_settings(
     request: Request,
     db: AsyncSession = Depends(get_db),
@@ -822,7 +863,10 @@ async def update_ldap_settings(
     return RedirectResponse(url="/settings?tab=integrations", status_code=status.HTTP_303_SEE_OTHER)
 
 
-@router.post("/oidc", dependencies=[Depends(verify_csrf)])
+@router.post(
+    "/oidc",
+    dependencies=[Depends(verify_csrf), recent_auth_or_back_to("/settings?tab=integrations")],
+)
 async def update_oidc_settings(
     request: Request,
     db: AsyncSession = Depends(get_db),
@@ -1446,7 +1490,10 @@ async def wireguard_status_panel(request: Request) -> Response:
 # (app.services.full_backup). Superadmin-only like every route here. ---
 
 
-@router.post("/backup/full", dependencies=[Depends(verify_csrf)])
+@router.post(
+    "/backup/full",
+    dependencies=[Depends(verify_csrf), recent_auth_or_back_to("/settings?tab=backup")],
+)
 async def download_full_backup(
     request: Request,
     db: AsyncSession = Depends(get_db),
@@ -1483,7 +1530,10 @@ async def download_full_backup(
     )
 
 
-@router.post("/backup/full/restore", dependencies=[Depends(verify_csrf)])
+@router.post(
+    "/backup/full/restore",
+    dependencies=[Depends(verify_csrf), recent_auth_or_back_to("/settings?tab=backup")],
+)
 async def restore_full_backup(
     request: Request,
     db: AsyncSession = Depends(get_db),
@@ -1553,7 +1603,10 @@ def parse_auto_backup_numbers(interval_hours: str, keep: str) -> tuple[int, int]
     return interval, kept
 
 
-@router.post("/backup/auto", dependencies=[Depends(verify_csrf)])
+@router.post(
+    "/backup/auto",
+    dependencies=[Depends(verify_csrf), recent_auth_or_back_to("/settings?tab=backup")],
+)
 async def save_auto_backup(
     request: Request,
     db: AsyncSession = Depends(get_db),
@@ -1601,7 +1654,10 @@ async def save_auto_backup(
     )
 
 
-@router.post("/backup/auto/run", dependencies=[Depends(verify_csrf)])
+@router.post(
+    "/backup/auto/run",
+    dependencies=[Depends(verify_csrf), recent_auth_or_back_to("/settings?tab=backup")],
+)
 async def run_auto_backup_now(request: Request, db: AsyncSession = Depends(get_db)) -> Response:
     """Queue a backup now; the page shows it once the worker has written it."""
     app_settings = await get_or_create_app_settings(db)
@@ -1615,7 +1671,7 @@ async def run_auto_backup_now(request: Request, db: AsyncSession = Depends(get_d
     )
 
 
-@router.get("/backup/auto/files/{name}")
+@router.get("/backup/auto/files/{name}", dependencies=[Depends(require_recent_auth)])
 async def download_stored_backup(
     name: str, request: Request, db: AsyncSession = Depends(get_db)
 ) -> Response:
@@ -1632,7 +1688,10 @@ async def download_stored_backup(
     return FileResponse(path, media_type="application/octet-stream", filename=name)
 
 
-@router.post("/backup/auto/files/{name}/delete", dependencies=[Depends(verify_csrf)])
+@router.post(
+    "/backup/auto/files/{name}/delete",
+    dependencies=[Depends(verify_csrf), recent_auth_or_back_to("/settings?tab=backup")],
+)
 async def delete_stored_backup(
     name: str, request: Request, db: AsyncSession = Depends(get_db)
 ) -> Response:

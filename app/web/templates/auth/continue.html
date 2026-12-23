@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="{{ request.state.locale.code }}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  {# After signing in at an OIDC provider, see `_finish_login`. #}
+  <meta http-equiv="refresh" content="0;url={{ next }}">
+  <title>Honeypot Shelf</title>
+  <link rel="icon" href="{{ branding_favicon_url() }}">
+  <link rel="stylesheet" href="{{ static_url('css/style.css') }}">
+</head>
+<body class="auth-body">
+  <main class="auth-page">
+    <div class="panel">
+      <p>{{ t(request, "auth.continue.signed_in") }} <a href="{{ next }}">{{ t(request, "login.continue") }}</a></p>
+    </div>
+  </main>
+</body>
+</html>

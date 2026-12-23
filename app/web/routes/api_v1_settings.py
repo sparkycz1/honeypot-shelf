@@ -15,11 +15,13 @@ why (mirrors debcontrol's own reasoning):
   page (`app.services.app_update`). An upgrade only ever installs what the
   checkout's own branch has upstream — nothing in the request picks a
   version or a source.
-- The **sign-in policy** (session lifetime, lockout, allowed networks) —
-  read-only: a wrong network
-  allowlist locks every browser *and* every API token out at once, and
-  the web form refuses a list that excludes the address saving it — a
-  safeguard a script running from somewhere else wouldn't get.
+- The **sign-in policy** (`/sign-in-policy`: session lifetime, idle
+  sign-out, lockout, required second factor, confirming before sensitive
+  actions) — same bounds and audit code as the page. Its **allowed
+  networks** are read-only: a wrong list locks every browser *and* every
+  API token out at once, and the web form refuses one that excludes the
+  address saving it — a safeguard a script running from somewhere else
+  wouldn't get.
 
 What's deliberately **not** exposed here, even to a superadmin token:
 
@@ -40,6 +42,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from typing import Any
 
 from celery.exceptions import TimeoutError as CeleryTimeoutError
 from fastapi import APIRouter, Depends, HTTPException, Request, status
@@ -47,7 +50,11 @@ from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.audit import log_event
+from app.auth import session_policy
 from app.auth.dependencies import require_api_superadmin
+from app.auth.second_factor import users_without_second_factor
+from app.auth.session_policy import SecondFactorRule
+from app.auth.sessions import revoke_idle_sessions
 from app.core.app_settings import effective_event_retention_days, get_or_create_app_settings
 from app.core.security import encrypt_secret
 from app.core.version import APP_VERSION, commit_url, get_git_commit
@@ -61,7 +68,7 @@ from app.services import app_update, mac_vendors
 from app.ssh.identity import get_or_create_identity
 from app.tasks.jobs import refresh_geoip_database
 from app.web.routes.honeypots_config import JOB_FAILED_MESSAGE
-from app.web.routes.settings import MAX_EVENT_RETENTION_DAYS
+from app.web.routes.settings import MAX_EVENT_RETENTION_DAYS, SIGN_IN_POLICY_LIMITS
 
 logger = logging.getLogger(__name__)
 
@@ -88,10 +95,7 @@ async def get_settings_api(db: AsyncSession = Depends(get_db)) -> dict[str, obje
         "audit_log_retention_days": app_settings.audit_log_retention_days,
         # The value in force: Settings when set there, else EVENT_RETENTION_DAYS.
         "event_retention_days": effective_event_retention_days(app_settings),
-        "session_idle_timeout_minutes": app_settings.session_idle_timeout_minutes,
-        "session_absolute_max_hours": app_settings.session_absolute_max_hours,
-        "login_max_failed_attempts": app_settings.login_max_failed_attempts,
-        "login_lockout_minutes": app_settings.login_lockout_minutes,
+        **_sign_in_policy_of(app_settings),
         "login_allowed_networks": (app_settings.login_allowed_networks or "").split() or [],
         # Read-only here: whether terminal sessions are recorded is decided
         # by a person on Settings -> Security, not by a script.
@@ -158,6 +162,68 @@ async def upgrade_app_api(
     `scripts/upgrade.sh`. Honeypot Shelf restarts during it; poll
     `GET /api/v1/settings/update` for the outcome."""
     return await _request_app_update_api(request, db, app_update.UPGRADE)
+
+
+# --- Sign-in policy ------------------------------------------------------------
+
+
+def _bounded(name: str) -> Any:
+    minimum, maximum = SIGN_IN_POLICY_LIMITS[name]
+    return Field(default=None, ge=minimum, le=maximum)
+
+
+class SignInPolicySettings(BaseModel):
+    """Only the fields sent change. A required second factor applies at
+    once, also to the account behind the token in use."""
+
+    session_idle_timeout_enabled: bool | None = None
+    session_idle_timeout_minutes: int | None = _bounded("session_idle_timeout_minutes")
+    session_absolute_max_hours: int | None = _bounded("session_absolute_max_hours")
+    login_max_failed_attempts: int | None = _bounded("login_max_failed_attempts")
+    login_lockout_minutes: int | None = _bounded("login_lockout_minutes")
+    second_factor_required: SecondFactorRule | None = None
+    reauth_enabled: bool | None = None
+    reauth_minutes: int | None = _bounded("reauth_minutes")
+
+
+def _sign_in_policy_of(app_settings: AppSettings) -> dict[str, object]:
+    return {key: getattr(app_settings, key) for key in SignInPolicySettings.model_fields}
+
+
+@router.get("/sign-in-policy", dependencies=[_view])
+async def get_sign_in_policy_api(db: AsyncSession = Depends(get_db)) -> dict[str, object]:
+    """The policy, and the accounts that have no second factor yet."""
+    return {
+        **_sign_in_policy_of(await get_or_create_app_settings(db)),
+        "users_without_second_factor": [
+            user.username for user in await users_without_second_factor(db)
+        ],
+    }
+
+
+@router.patch("/sign-in-policy", dependencies=[_view])
+async def update_sign_in_policy_api(
+    request: Request, payload: SignInPolicySettings, db: AsyncSession = Depends(get_db)
+) -> dict[str, object]:
+    app_settings = await get_or_create_app_settings(db)
+    await revoke_idle_sessions(db)
+    for key, value in payload.model_dump(mode="json", exclude_unset=True).items():
+        if value is None:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=f'"{key}" needs a value.'
+            )
+        setattr(app_settings, key, value)
+    await db.commit()
+    session_policy.invalidate()
+    policy = _sign_in_policy_of(app_settings)
+    await log_event(
+        db,
+        request=request,
+        action="settings.sign_in_policy.update",
+        summary="Updated the sign-in policy",
+        details=dict(policy),
+    )
+    return policy
 
 
 # --- Checks and retention ------------------------------------------------------

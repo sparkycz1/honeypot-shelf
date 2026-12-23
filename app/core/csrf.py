@@ -28,9 +28,10 @@ from fastapi import Depends, HTTPException, Request, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
+from app.core.cookies import host_cookie_name
 from app.db.session import get_db
 
-CSRF_COOKIE_NAME = "csrftoken"
+CSRF_COOKIE_NAME = host_cookie_name("csrftoken")
 CSRF_FORM_FIELD = "csrf_token"
 # As long as a session can last by default (`session_policy`). It used to be
 # 8 hours, shorter than the 12-hour idle timeout: a page left open past

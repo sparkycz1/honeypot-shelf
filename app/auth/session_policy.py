@@ -1,5 +1,6 @@
 """The sign-in policy set on Settings -> Security: session lifetime, the
-failed-attempt lockout, and which networks may reach the app at all.
+failed-attempt lockout, who must have a second factor, when to ask for the
+password again, and which networks may reach the app at all.
 
 The session lifetime and the network allowlist are consulted on every
 authenticated request (`app.auth.middleware`), so the policy is cached in
@@ -11,6 +12,7 @@ pick it up within `_CACHE_TTL_SECONDS`. Ported from debcontrol.
 
 from __future__ import annotations
 
+import enum
 import ipaddress
 import re
 import time
@@ -31,12 +33,27 @@ DEFAULT_IDLE_TIMEOUT = timedelta(minutes=720)
 DEFAULT_ABSOLUTE_MAX = timedelta(hours=720)
 
 
+class SecondFactorRule(enum.StrEnum):
+    """Which accounts must have an authenticator app or a passkey."""
+
+    OFF = "off"
+    SUPERADMINS = "superadmins"
+    # Superadmins and everyone with write access to at least one company.
+    WRITERS = "writers"
+    ALL = "all"
+
+
 @dataclass(frozen=True)
 class SignInPolicy:
-    idle_timeout: timedelta = DEFAULT_IDLE_TIMEOUT
+    # None = switched off.
+    idle_timeout: timedelta | None = DEFAULT_IDLE_TIMEOUT
     absolute_max: timedelta = DEFAULT_ABSOLUTE_MAX
     max_failed_attempts: int = 5
     lockout_duration: timedelta = timedelta(minutes=15)
+    second_factor: SecondFactorRule = SecondFactorRule.OFF
+    # How old the last proof of identity may be for a sensitive action;
+    # None = never asked again.
+    reauth_after: timedelta | None = None
     # Empty = requests from anywhere are accepted.
     allowed_networks: tuple[IPNetwork, ...] = field(default_factory=tuple)
 
@@ -81,18 +98,28 @@ def ip_allowed(ip: str | None, networks: tuple[IPNetwork, ...]) -> bool:
     return any(address in network for network in networks)
 
 
-async def load_policy(db: AsyncSession) -> SignInPolicy:
+async def load_policy(db: AsyncSession, *, cached: bool = True) -> SignInPolicy:
     global _cached
     now = time.monotonic()
-    if _cached is not None and now - _cached[0] < _CACHE_TTL_SECONDS:
+    if cached and _cached is not None and now - _cached[0] < _CACHE_TTL_SECONDS:
         return _cached[1]
     app_settings = await get_or_create_app_settings(db)
     networks, _invalid = parse_networks(app_settings.login_allowed_networks)
     policy = SignInPolicy(
-        idle_timeout=timedelta(minutes=app_settings.session_idle_timeout_minutes),
+        idle_timeout=(
+            timedelta(minutes=app_settings.session_idle_timeout_minutes)
+            if app_settings.session_idle_timeout_enabled
+            else None
+        ),
         absolute_max=timedelta(hours=app_settings.session_absolute_max_hours),
         max_failed_attempts=app_settings.login_max_failed_attempts,
         lockout_duration=timedelta(minutes=app_settings.login_lockout_minutes),
+        second_factor=SecondFactorRule(app_settings.second_factor_required),
+        reauth_after=(
+            timedelta(minutes=app_settings.reauth_minutes)
+            if app_settings.reauth_enabled
+            else None
+        ),
         allowed_networks=networks,
     )
     _cached = (now, policy)

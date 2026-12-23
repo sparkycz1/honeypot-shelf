@@ -27,9 +27,11 @@ from __future__ import annotations
 import secrets
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
+from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.audit import client_ip, log_event
+from app.auth import second_factor
 from app.auth.api_tokens import get_valid_api_token
 from app.auth.rate_limit import check_rate_limit
 from app.core.config import get_settings
@@ -39,6 +41,11 @@ from app.db.session import get_db
 from app.schemas.inform import InformPayload
 
 router = APIRouter(prefix="/api")
+
+# Far more than anyone sets up at once; a leaked token can't fill the table.
+# Announcements nobody acted on are deleted after 30 days
+# (`app.tasks.jobs.purge_old_pending_honeypots`).
+MAX_PENDING_HONEYPOTS = 200
 
 _REJECTED_LIMIT = 30
 _REJECTED_WINDOW_SECONDS = 300
@@ -60,6 +67,7 @@ async def _verify_inform_token(request: Request, db: AsyncSession = Depends(get_
             and not token.read_only
             and token.company_ids is None
             and token.user.can_write()
+            and not await second_factor.is_missing(db, token.user)
         ):
             return
 
@@ -107,6 +115,24 @@ async def inform(
         disks=payload.disks,
         source_ip=source_ip,
     )
+    # Announcing itself again (a script run at every boot, say) replaces the
+    # earlier announcement instead of piling up another one.
+    await db.execute(
+        delete(PendingHoneypot).where(
+            PendingHoneypot.ip_address == pending.ip_address,
+            # Fresh Pis at two sites often share both the name and the
+            # private address; where the request came from tells them apart.
+            PendingHoneypot.source_ip.is_not_distinct_from(source_ip),
+            PendingHoneypot.reported_hostname.is_not_distinct_from(pending.reported_hostname),
+        )
+    )
+    waiting = await db.scalar(select(func.count()).select_from(PendingHoneypot)) or 0
+    if waiting >= MAX_PENDING_HONEYPOTS:
+        await db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Too many devices are already waiting to be added.",
+        )
     db.add(pending)
     await db.commit()
     await db.refresh(pending)

@@ -9,11 +9,14 @@
      - an error response is never swapped into the page (request-errors.js
        tells the viewer instead);
      - no 60 s limit: "Check updates now" waits for the honeypot, up to the
-       limit in Settings, and the server ends it. #}
-  <meta name="htmx-config" content='{"includeIndicatorCSS": false, "history": false, "noSwap": [204, 304, "4xx", "5xx"], "defaultTimeout": 0}'>
+       limit in Settings, and the server ends it;
+     - only our own extension may register (htmx-hardening.js). #}
+  <meta name="htmx-config" content='{"includeIndicatorCSS": false, "history": false, "noSwap": [204, 304, "4xx", "5xx"], "defaultTimeout": 0, "extensions": "honeypotshelf-hardening"}'>
   <title>{% block title %}Honeypot Shelf{% endblock %}</title>
   <link rel="icon" href="{{ branding_favicon_url() }}">
   <link rel="stylesheet" href="{{ static_url('css/style.css') }}">
+  {# Before any other script: the Trusted Types policy (enforced). #}
+  <script src="{{ static_url('js/trusted-types.js') }}"></script>
   {% block extra_head %}{% endblock %}
 </head>
 <body>
@@ -134,13 +137,23 @@
     </p>
   </footer>
 
+  {# The texts of the "Are you sure?" dialog (static/js/confirm.js). #}
+  <template id="confirm-dialog" data-confirm="{{ t(request, 'confirm_dialog.confirm') }}"
+            data-cancel="{{ t(request, 'common.cancel') }}"></template>
+
   <script src="{{ static_url('js/htmx.min.js') }}" defer></script>
+  <script src="{{ static_url('js/htmx-hardening.js') }}" defer></script>
   <script src="{{ static_url('js/quiet-swap.js') }}" defer></script>
-  <script src="{{ static_url('js/htmx-events.js') }}" defer></script>
   <script src="{{ static_url('js/request-errors.js') }}" defer
     data-failed="{{ t(request, 'common.request_failed', status='{status}') }}"
     data-offline="{{ t(request, 'common.request_offline') }}"
     data-close="{{ t(request, 'common.dismiss') }}"></script>
+  {% if request.state.idle_timeout %}
+    <script src="{{ static_url('js/session-idle.js') }}" defer
+      data-seconds="{{ request.state.idle_timeout.total_seconds() | int }}"
+      data-warning="{{ t(request, 'session_idle.warning') }}"
+      data-stay="{{ t(request, 'session_idle.stay') }}"></script>
+  {% endif %}
   <script src="{{ static_url('js/confirm.js') }}" defer></script>
   <script src="{{ static_url('js/combo.js') }}" defer></script>
   <script src="{{ static_url('js/global-search.js') }}" defer></script>

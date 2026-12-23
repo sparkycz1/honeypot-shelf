@@ -2,11 +2,12 @@
 isn't a stateless signed cookie), plus the short-lived signed "pending 2FA"
 ticket used between "password/LDAP check passed" and "TOTP code confirmed".
 
-Session lifetime: sliding — each validated request pushes `expires_at` out
-by the idle timeout, capped at the absolute maximum from creation, so an
-abandoned-but-never-explicitly-logged-out browser tab still eventually
-needs a fresh login. Both come from Settings -> Security
-(`app.auth.session_policy`).
+Session lifetime: sliding — each request a person makes pushes `expires_at`
+out by the idle timeout, capped at the absolute maximum from creation. What
+an open page does by itself (its panels refreshing, the live-update socket)
+is not activity: it asks for `extend=False`, so a page left open signs out
+like a closed one. Both limits come from Settings -> Security
+(`app.auth.session_policy`), where the idle one can be switched off.
 """
 
 from __future__ import annotations
@@ -19,19 +20,20 @@ import uuid
 from datetime import UTC, datetime, timedelta
 
 from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
-from sqlalchemy import or_, select, update
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 from starlette.responses import Response
 
 from app.auth import session_policy
 from app.core.config import get_settings
+from app.core.cookies import delete_host_cookie, host_cookie_name
 from app.db.models.user import AuthProvider, User
 from app.db.models.user_session import UserSession
 
-SESSION_COOKIE_NAME = "session"
+SESSION_COOKIE_NAME = host_cookie_name("session")
 
-IMPERSONATION_RETURN_COOKIE_NAME = "impersonation_return"
+IMPERSONATION_RETURN_COOKIE_NAME = host_cookie_name("impersonation_return")
 _IMPERSONATION_RETURN_SALT = "impersonation-return"
 # Generous compared to a normal session's own idle timeout — this cookie
 # only ever needs to outlive however long a superadmin spends poking
@@ -42,7 +44,7 @@ _IMPERSONATION_RETURN_SALT = "impersonation-return"
 # right. Ported from an identical debcontrol change.
 _IMPERSONATION_RETURN_MAX_AGE_SECONDS = 12 * 60 * 60
 
-PENDING_TOTP_COOKIE_NAME = "totp_pending"
+PENDING_TOTP_COOKIE_NAME = host_cookie_name("totp_pending")
 _PENDING_TOTP_SALT = "totp-pending-2fa"
 _PENDING_TOTP_MAX_AGE_SECONDS = 300
 # Despite the name, this ticket also carries "which account passed step
@@ -51,7 +53,7 @@ _PENDING_TOTP_MAX_AGE_SECONDS = 300
 # identical either way, so app/web/routes/auth.py's WebAuthn routes reuse
 # it rather than minting a second, redundant ticket type.
 
-WEBAUTHN_CHALLENGE_COOKIE_NAME = "webauthn_challenge"
+WEBAUTHN_CHALLENGE_COOKIE_NAME = host_cookie_name("webauthn_challenge")
 _WEBAUTHN_CHALLENGE_SALT = "webauthn-challenge"
 _WEBAUTHN_CHALLENGE_MAX_AGE_SECONDS = 300
 
@@ -85,15 +87,23 @@ def _is_in_future(value: datetime) -> bool:
 
 
 async def create_session(
-    db: AsyncSession, user: User, *, ip_address: str | None, user_agent: str | None
+    db: AsyncSession,
+    user: User,
+    *,
+    ip_address: str | None,
+    user_agent: str | None,
+    verified_at: datetime | None = None,
 ) -> tuple[UserSession, str]:
+    """`verified_at`: when the person proved who they are, if that wasn't
+    just now (an OIDC provider that still knew them)."""
     raw_token = secrets.token_urlsafe(32)
     now = datetime.now(UTC)
     policy = await session_policy.load_policy(db)
     session = UserSession(
         user_id=user.id,
         token_hash=_hash_token(raw_token),
-        expires_at=now + policy.idle_timeout,
+        expires_at=now + (policy.idle_timeout or policy.absolute_max),
+        verified_at=verified_at or now,
         ip_address=ip_address,
         user_agent=(user_agent or "")[:255] or None,
     )
@@ -103,9 +113,12 @@ async def create_session(
     return session, raw_token
 
 
-async def get_valid_session(db: AsyncSession, raw_token: str) -> UserSession | None:
+async def get_valid_session(
+    db: AsyncSession, raw_token: str, *, extend: bool = True
+) -> UserSession | None:
     """Look up, validate, and (if still valid) slide the expiry of the
-    session for `raw_token` — written at most once per `_TOUCH_INTERVAL`.
+    session for `raw_token` — written at most once per `_TOUCH_INTERVAL`,
+    and only with `extend`: a request the page made by itself passes False.
     Eager-loads `user.memberships` (`lazy="selectin"` on `User` already
     covers this — the explicit `selectinload(UserSession.user)` is what's
     needed here) since the caller (the auth middleware) needs it available
@@ -120,8 +133,16 @@ async def get_valid_session(db: AsyncSession, raw_token: str) -> UserSession | N
         return None
     policy = await session_policy.load_policy(db)
     absolute_cutoff = _as_aware_utc(session.created_at) + policy.absolute_max
-    if not _is_in_future(session.expires_at) or not _is_in_future(absolute_cutoff):
+    if not _is_in_future(absolute_cutoff):
         return None
+    if policy.idle_timeout is not None:
+        # From the last activity, not only the stored expiry: a timeout
+        # that was just switched on or shortened counts for sessions that
+        # were opened before it.
+        idle_since = _as_aware_utc(session.last_seen_at or session.created_at)
+        expires_at = min(_as_aware_utc(session.expires_at), idle_since + policy.idle_timeout)
+        if not _is_in_future(expires_at):
+            return None
     if not session.user.is_active:
         return None
     if session.impersonator_id is not None:
@@ -133,23 +154,68 @@ async def get_valid_session(db: AsyncSession, raw_token: str) -> UserSession | N
         if admin is None or not admin.is_active or not admin.is_superadmin:
             return None
 
+    if not extend:
+        return session
     now = datetime.now(UTC)
+    lifetime = policy.idle_timeout or policy.absolute_max
     # A tenth of a very short idle timeout, so skipping writes never makes
     # a session expire noticeably early.
-    touch_after = min(_TOUCH_INTERVAL, policy.idle_timeout / 10)
+    touch_after = min(_TOUCH_INTERVAL, lifetime / 10)
     if (
         session.last_seen_at is None
         or now - _as_aware_utc(session.last_seen_at) >= touch_after
     ):
-        session.expires_at = min(now + policy.idle_timeout, absolute_cutoff)
+        session.expires_at = min(now + lifetime, absolute_cutoff)
         session.last_seen_at = now
         await db.commit()
     return session
 
 
+async def mark_session_verified(db: AsyncSession, session_id: uuid.UUID) -> None:
+    """The person behind the session has just proved again who they are."""
+    await db.execute(
+        update(UserSession)
+        .where(UserSession.id == session_id)
+        .values(verified_at=datetime.now(UTC))
+    )
+    await db.commit()
+
+
+async def revoke_session_by_id(
+    db: AsyncSession, session_id: uuid.UUID, *, user_id: uuid.UUID
+) -> None:
+    await db.execute(
+        update(UserSession)
+        .where(UserSession.id == session_id, UserSession.user_id == user_id)
+        .values(revoked_at=datetime.now(UTC))
+    )
+    await db.commit()
+
+
 async def revoke_session(db: AsyncSession, session: UserSession) -> None:
     session.revoked_at = datetime.now(UTC)
     await db.commit()
+
+
+async def revoke_idle_sessions(db: AsyncSession) -> None:
+    """End for good every session the idle timeout in force has already
+    ended. Called just before that timeout changes: one that was signed out
+    must not come back to life because it got longer or was switched off.
+    Doesn't commit."""
+    policy = await session_policy.load_policy(db, cached=False)
+    if policy.idle_timeout is None:
+        return
+    now = datetime.now(UTC)
+    last_seen = func.coalesce(UserSession.last_seen_at, UserSession.created_at)
+    await db.execute(
+        update(UserSession)
+        .where(
+            UserSession.revoked_at.is_(None),
+            or_(UserSession.expires_at <= now, last_seen <= now - policy.idle_timeout),
+        )
+        .values(revoked_at=now)
+        .execution_options(synchronize_session=False)
+    )
 
 
 async def revoke_all_sessions_for_user(
@@ -194,7 +260,7 @@ async def start_impersonation(
         user_id=target.id,
         impersonator_id=admin.id,
         token_hash=_hash_token(raw_token),
-        expires_at=now + policy.idle_timeout,
+        expires_at=now + (policy.idle_timeout or policy.absolute_max),
         ip_address=ip_address,
         user_agent=(user_agent or "")[:255] or None,
     )
@@ -241,7 +307,7 @@ def set_impersonation_return_cookie(response: Response, ticket: str) -> None:
 
 
 def clear_impersonation_return_cookie(response: Response) -> None:
-    response.delete_cookie(IMPERSONATION_RETURN_COOKIE_NAME)
+    delete_host_cookie(response, IMPERSONATION_RETURN_COOKIE_NAME)
 
 
 async def stop_impersonation(
@@ -278,7 +344,7 @@ def set_session_cookie(response: Response, raw_token: str) -> None:
 
 
 def clear_session_cookie(response: Response) -> None:
-    response.delete_cookie(SESSION_COOKIE_NAME)
+    delete_host_cookie(response, SESSION_COOKIE_NAME)
 
 
 def _pending_totp_serializer() -> URLSafeTimedSerializer:
@@ -325,7 +391,7 @@ def set_pending_totp_cookie(response: Response, ticket: str) -> None:
 
 
 def clear_pending_totp_cookie(response: Response) -> None:
-    response.delete_cookie(PENDING_TOTP_COOKIE_NAME)
+    delete_host_cookie(response, PENDING_TOTP_COOKIE_NAME)
 
 
 def _webauthn_challenge_serializer() -> URLSafeTimedSerializer:
@@ -339,7 +405,7 @@ def _webauthn_challenge_serializer() -> URLSafeTimedSerializer:
 
 def create_webauthn_challenge_ticket(*, user_id: uuid.UUID, challenge: bytes, purpose: str) -> str:
     """A short-lived signed value carrying the challenge issued for one
-    WebAuthn ceremony (`purpose` is `"register"` or `"authenticate"`)
+    WebAuthn ceremony (`purpose` is `"register"`, `"authenticate"` or `"confirm"`)
     together with which account it's for — read back by the matching
     `.../verify` route so the challenge checked against the browser's
     response is exactly the one this server issued, and a registration
@@ -384,7 +450,7 @@ def set_webauthn_challenge_cookie(response: Response, ticket: str) -> None:
 
 
 def clear_webauthn_challenge_cookie(response: Response) -> None:
-    response.delete_cookie(WEBAUTHN_CHALLENGE_COOKIE_NAME)
+    delete_host_cookie(response, WEBAUTHN_CHALLENGE_COOKIE_NAME)
 
 
 # The only places a signed-in account that still has to replace an

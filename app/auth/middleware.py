@@ -21,11 +21,9 @@ Everything *not* on the public allowlist below requires a valid session
 set from it for the rest of the request. A missing/expired/revoked session
 redirects to `/login?next=<path>`.
 
-Unlike debcontrol, TOTP/passkey enrollment is purely self-service here —
-there is no per-role `require_totp` (there are no roles at all, see
-`app.db.models.user`'s module docstring) forcing a mid-session redirect
-into enrollment. An account either has a second factor enrolled or it
-doesn't; nothing here blocks a request over that.
+An account that Settings -> Security asks for a second factor, and that has
+none yet, can only reach the pages where it sets one up
+(`app.auth.second_factor`).
 
 This opens its own DB session via `request.app.state.db_session_factory`
 rather than FastAPI's `Depends(get_db)` — middleware runs outside the
@@ -43,7 +41,7 @@ from fastapi import Request, Response, status
 from fastapi.responses import JSONResponse, RedirectResponse
 
 from app.audit import client_ip
-from app.auth import session_policy
+from app.auth import second_factor, session_policy
 from app.auth.sessions import (
     PASSWORD_CHANGE_PATH,
     SESSION_COOKIE_NAME,
@@ -53,7 +51,13 @@ from app.auth.sessions import (
 )
 from app.core.config import get_settings
 from app.core.csrf import get_or_create_csrf_token, set_csrf_cookie
+from app.db.models.user_session import UserSession
 from app.i18n import get_locale
+
+# Sent by a page's own scripts with every request nobody asked for (a panel
+# refreshing itself, static/js/request-errors.js): it must not count as
+# activity, or a page left open would never be signed out.
+BACKGROUND_HEADER = "X-Background-Refresh"
 
 # Reachable with no session at all. Exact paths, plus two prefixes below.
 _PUBLIC_PATHS = frozenset(
@@ -131,6 +135,26 @@ def _redirect(request: Request, url: str) -> Response:
     return RedirectResponse(url=url, status_code=status.HTTP_303_SEE_OTHER)
 
 
+def _setup_comes_first(
+    request: Request, session: UserSession, second_factor_missing: bool
+) -> Response | None:
+    """The answer for an account that has to finish something before it may
+    use anything else, `None` for every other request."""
+    path = request.url.path
+    if must_change_password_first(session) and not allowed_before_password_change(path):
+        # An admin-set password is good for exactly one thing: signing in
+        # to replace it. Every other page, form and JSON endpoint behind
+        # the session is closed until that is done.
+        detail, url = "Change your password first.", PASSWORD_CHANGE_PATH
+    elif second_factor_missing and not second_factor.allowed_without_second_factor(path):
+        detail, url = "Set up a second factor first.", second_factor.ENROLL_PATH
+    else:
+        return None
+    if request.headers.get("accept", "").startswith("application/json"):
+        return JSONResponse({"detail": detail}, status_code=status.HTTP_403_FORBIDDEN)
+    return _redirect(request, url)
+
+
 async def require_auth(
     request: Request, call_next: Callable[[Request], Awaitable[Response]]
 ) -> Response:
@@ -173,11 +197,16 @@ async def require_auth(
 
     if not _is_public(request.url.path):
         session = None
+        second_factor_missing = False
         raw_token = request.cookies.get(SESSION_COOKIE_NAME)
         if raw_token:
             db_session_factory = request.app.state.db_session_factory
             async with db_session_factory() as db:
-                session = await get_valid_session(db, raw_token)
+                session = await get_valid_session(
+                    db, raw_token, extend=BACKGROUND_HEADER not in request.headers
+                )
+                if session is not None:
+                    second_factor_missing = await second_factor.is_missing_for_session(db, session)
 
         if session is None:
             if request.headers.get("accept", "").startswith("application/json"):
@@ -190,23 +219,16 @@ async def require_auth(
                 set_csrf_cookie(response, new_csrf_cookie)
             return response
 
-        if must_change_password_first(session) and not allowed_before_password_change(
-            request.url.path
-        ):
-            # An admin-set password is good for exactly one thing: signing
-            # in to replace it. Every other page, form and JSON endpoint
-            # behind the session is closed until that is done.
-            if request.headers.get("accept", "").startswith("application/json"):
-                response = JSONResponse(
-                    {"detail": "Change your password first."},
-                    status_code=status.HTTP_403_FORBIDDEN,
-                )
-            else:
-                response = _redirect(request, PASSWORD_CHANGE_PATH)
+        unfinished = _setup_comes_first(request, session, second_factor_missing)
+        if unfinished is not None:
             if new_csrf_cookie:
-                set_csrf_cookie(response, new_csrf_cookie)
-            return response
+                set_csrf_cookie(unfinished, new_csrf_cookie)
+            return unfinished
 
+        policy = session_policy.fresh_cached_policy()
+        # For session-idle.js, which warns before the sign-out.
+        request.state.idle_timeout = policy.idle_timeout if policy else None
+        request.state.second_factor_missing = second_factor_missing
         request.state.user = session.user
         request.state.session = session
         request.state.impersonator = session.impersonator

@@ -247,9 +247,20 @@ something here works a certain way.
   `detail.tasks`), so a script that sets up swapped-in content listens for
   `htmx:after:settle`; attributes are not inherited without `:inherited`;
   a second request from the same element queues unless `hx-sync` says
-  otherwise. debcontrol is still on htmx 2: `htmx-events.js` repeats the
-  events the shared `monitoring-chart.js` needs under their old names,
-  until debcontrol moves too.
+  otherwise.
+- **Trusted Types are enforced** (`security_headers.TRUSTED_TYPES`,
+  `static/js/trusted-types.js`): assigning a string to `innerHTML` and the
+  like throws in the browser. Build nodes, or let htmx swap server-rendered
+  HTML; `tests/test_htmx_hardening.py` fails on a new sink.
+- **Signing in has three gates after the session itself**, all set in
+  Settings → Security and cached by `app.auth.session_policy`: a required
+  second factor (`app.auth.second_factor`; also checked for API tokens and
+  WebSockets, which the middleware never sees), inactivity (a request with
+  `X-Background-Refresh` doesn't count, so a new self-refreshing `fetch`
+  must send it), and a recent proof of identity (`app.auth.reauth`). A new
+  route that deletes something for good, opens a shell or changes how
+  someone signs in takes `recent_auth_or_back_to("<page>")` (a form) or
+  `require_recent_auth` (a page).
 - **Self-refreshing panels** carry `data-quiet-swap` (a whole page's
   content) or `data-flash-swap` (a smaller panel, highlighted when its
   text changed); `quiet-swap.js` drops a response identical to the last.

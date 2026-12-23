@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.audit import log_event
 from app.auth.dependencies import get_current_user
+from app.auth.reauth import require_recent_auth
 from app.core.app_settings import get_or_create_app_settings
 from app.core.config import get_settings
 from app.core.csrf import get_or_create_csrf_token, set_csrf_cookie, verify_csrf
@@ -44,7 +45,7 @@ from app.web.templating import templates
 router = honeypots_router()
 
 
-@router.get("/{honeypot_id}/terminal", dependencies=[need_terminal])
+@router.get("/{honeypot_id}/terminal", dependencies=[need_terminal, Depends(require_recent_auth)])
 async def terminal_page(
     request: Request, honeypot_id: uuid.UUID, db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),

@@ -6,6 +6,7 @@
   <title>{{ t(request, "login.submit") }} — Honeypot Shelf</title>
   <link rel="icon" href="{{ branding_favicon_url() }}">
   <link rel="stylesheet" href="{{ static_url('css/style.css') }}">
+  <script src="{{ static_url('js/trusted-types.js') }}"></script>
 </head>
 <body class="auth-body">
   <main class="auth-page">
@@ -44,7 +45,7 @@
       </form>
 
       {% if app_settings.oidc_enabled %}
-        <a href="/auth/oidc/login" class="button button-secondary stack-gap">
+        <a href="/auth/oidc/login?next={{ next | urlencode }}" class="button button-secondary stack-gap">
           {{ t(request, "login.oidc_button_named", name=app_settings.oidc_provider_name) if app_settings.oidc_provider_name else t(request, "login.oidc_button") }}
         </a>
       {% endif %}

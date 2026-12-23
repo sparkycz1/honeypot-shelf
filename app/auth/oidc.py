@@ -24,6 +24,7 @@ sets up once `handle_callback` and the username match succeed.
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from typing import Any
 
 from authlib.integrations.starlette_client import OAuth
@@ -64,10 +65,31 @@ def _build_client(app_settings: AppSettings) -> Any:
 
 
 async def redirect_to_provider(
-    request: Request, app_settings: AppSettings, redirect_uri: str
+    request: Request, app_settings: AppSettings, redirect_uri: str, *, sign_in_again: bool = False
 ) -> Any:
     client = _build_client(app_settings)
-    return await client.authorize_redirect(request, redirect_uri)
+    # `max_age=0` also makes the provider say when the person last signed in
+    # there (`auth_time`, OpenID Connect Core 3.1.2.1), see `signed_in_at`.
+    extra = {"prompt": "login", "max_age": "0"} if sign_in_again else {}
+    return await client.authorize_redirect(request, redirect_uri, **extra)
+
+
+# For "the provider didn't say": never recent.
+UNKNOWN_SIGN_IN = datetime.fromtimestamp(0, UTC)
+
+
+def signed_in_at(claims: dict[str, Any]) -> datetime:
+    """When the person last proved who they are to the provider. Single
+    sign-on often hands over a sign-in from hours ago, which must not pass
+    for a fresh one where `app.auth.reauth` asks for that, and neither may
+    one the provider gives no time for."""
+    auth_time = claims.get("auth_time")
+    if isinstance(auth_time, bool) or not isinstance(auth_time, int | float):
+        return UNKNOWN_SIGN_IN
+    try:
+        return min(datetime.fromtimestamp(auth_time, UTC), datetime.now(UTC))
+    except (OverflowError, OSError, ValueError):
+        return UNKNOWN_SIGN_IN
 
 
 async def handle_callback(request: Request, app_settings: AppSettings) -> dict[str, Any]:

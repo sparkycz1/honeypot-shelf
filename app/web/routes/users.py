@@ -34,6 +34,7 @@ from sqlalchemy.orm import selectinload
 from app.audit import log_event
 from app.auth.dependencies import get_current_user, require_superadmin
 from app.auth.login import count_active_superadmins
+from app.auth.reauth import recent_auth_or_back_to
 from app.auth.security import hash_password_async
 from app.auth.sessions import revoke_all_sessions_for_user
 from app.core.csrf import verify_csrf
@@ -210,7 +211,7 @@ async def new_user_form(request: Request, db: AsyncSession = Depends(get_db)) ->
     )
 
 
-@router.post("", dependencies=[Depends(verify_csrf)])
+@router.post("", dependencies=[Depends(verify_csrf), recent_auth_or_back_to("/users/new")])
 async def create_user(
     request: Request,
     db: AsyncSession = Depends(get_db),
@@ -318,7 +319,7 @@ async def create_user(
     return RedirectResponse(url="/users", status_code=status.HTTP_303_SEE_OTHER)
 
 
-@router.post("/bulk/delete", dependencies=[Depends(verify_csrf)])
+@router.post("/bulk/delete", dependencies=[Depends(verify_csrf), recent_auth_or_back_to("/users")])
 async def bulk_delete_users(
     request: Request,
     db: AsyncSession = Depends(get_db),
@@ -368,7 +369,9 @@ async def bulk_delete_users(
     )
 
 
-@router.post("/bulk/assign-company", dependencies=[Depends(verify_csrf)])
+@router.post(
+    "/bulk/assign-company", dependencies=[Depends(verify_csrf), recent_auth_or_back_to("/users")]
+)
 async def bulk_assign_company(
     request: Request,
     db: AsyncSession = Depends(get_db),
@@ -464,7 +467,10 @@ async def edit_user_form(
     )
 
 
-@router.post("/{user_id}/edit", dependencies=[Depends(verify_csrf)])
+@router.post(
+    "/{user_id}/edit",
+    dependencies=[Depends(verify_csrf), recent_auth_or_back_to("/users/{user_id}/edit")],
+)
 async def update_user(
     request: Request,
     user_id: uuid.UUID,
@@ -609,7 +615,10 @@ async def update_user(
     return RedirectResponse(url="/users", status_code=status.HTTP_303_SEE_OTHER)
 
 
-@router.post("/{user_id}/reset-password", dependencies=[Depends(verify_csrf)])
+@router.post(
+    "/{user_id}/reset-password",
+    dependencies=[Depends(verify_csrf), recent_auth_or_back_to("/users/{user_id}/edit")],
+)
 async def reset_password(
     request: Request,
     user_id: uuid.UUID,
@@ -673,7 +682,10 @@ async def revoke_user_sessions(
     return RedirectResponse(url=f"/users/{user.id}/edit", status_code=status.HTTP_303_SEE_OTHER)
 
 
-@router.post("/{user_id}/delete", dependencies=[Depends(verify_csrf)])
+@router.post(
+    "/{user_id}/delete",
+    dependencies=[Depends(verify_csrf), recent_auth_or_back_to("/users/{user_id}/edit")],
+)
 async def delete_user(
     request: Request,
     user_id: uuid.UUID,

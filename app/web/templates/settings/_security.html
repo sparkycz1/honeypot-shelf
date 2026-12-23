@@ -5,6 +5,10 @@
     <form method="post" action="/settings/sign-in-policy" class="form" autocomplete="off">
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
 
+      <label class="checkbox-row">
+        <input type="checkbox" name="session_idle_timeout_enabled" value="1" {% if app_settings.session_idle_timeout_enabled %}checked{% endif %}>
+        {{ t(request, "settings.security.idle_enable") }}
+      </label>
       <label for="session_idle_timeout_minutes">{{ t(request, "settings.security.idle_timeout") }}</label>
       <input type="number" id="session_idle_timeout_minutes" name="session_idle_timeout_minutes" required
              min="{{ sign_in_limits.session_idle_timeout_minutes[0] }}" max="{{ sign_in_limits.session_idle_timeout_minutes[1] }}" step="1"
@@ -27,6 +31,34 @@
              min="{{ sign_in_limits.login_lockout_minutes[0] }}" max="{{ sign_in_limits.login_lockout_minutes[1] }}" step="1"
              value="{{ app_settings.login_lockout_minutes }}">
       <p class="hint">{{ t(request, "settings.security.lockout_hint") }}</p>
+
+      <label for="second_factor_required">{{ t(request, "settings.security.second_factor") }}</label>
+      <select id="second_factor_required" name="second_factor_required">
+        {% for rule in second_factor_rules %}
+          <option value="{{ rule.value }}" {% if app_settings.second_factor_required == rule.value %}selected{% endif %}>{{ t(request, "settings.security.second_factor." ~ rule.value) }}</option>
+        {% endfor %}
+      </select>
+      <p class="hint">{{ t(request, "settings.security.second_factor_hint") }}</p>
+      {% if users_without_second_factor %}
+        <details>
+          <summary>{{ t(request, "settings.security.without_second_factor", count=users_without_second_factor | length) }}</summary>
+          <ul>
+            {% for account in users_without_second_factor %}
+              <li><a href="/users/{{ account.id }}/edit">{{ account.username }}</a></li>
+            {% endfor %}
+          </ul>
+        </details>
+      {% endif %}
+
+      <label class="checkbox-row">
+        <input type="checkbox" name="reauth_enabled" value="1" {% if app_settings.reauth_enabled %}checked{% endif %}>
+        {{ t(request, "settings.security.reauth_enable") }}
+      </label>
+      <label for="reauth_minutes">{{ t(request, "settings.security.reauth_minutes") }}</label>
+      <input type="number" id="reauth_minutes" name="reauth_minutes" required
+             min="{{ sign_in_limits.reauth_minutes[0] }}" max="{{ sign_in_limits.reauth_minutes[1] }}" step="1"
+             value="{{ app_settings.reauth_minutes }}">
+      <p class="hint">{{ t(request, "settings.security.reauth_hint") }}</p>
 
       <label for="login_allowed_networks">{{ t(request, "settings.security.allowed_networks") }}</label>
       <textarea id="login_allowed_networks" name="login_allowed_networks" rows="3"

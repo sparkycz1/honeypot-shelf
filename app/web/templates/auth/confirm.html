@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+
+{% block title %}{{ t(request, "auth.confirm.title") }} — Honeypot Shelf{% endblock %}
+
+{% block content %}
+  <h1>{{ t(request, "auth.confirm.title") }}</h1>
+
+  <div class="panel">
+    <p class="hint">
+      {{ t(request, "auth.confirm.hint") }}
+      {% if repeat %}{{ t(request, "auth.confirm.repeat_hint") }}{% endif %}
+    </p>
+
+    {% if error %}
+      <div class="alert alert-error"><p>{{ message_text(request, error) }}</p></div>
+    {% endif %}
+
+    {% if is_oidc %}
+      <p><a class="button" href="/auth/oidc/login?confirm=1&amp;next={{ next | urlencode }}">{{ t(request, "auth.confirm.oidc_button") }}</a></p>
+    {% else %}
+      <form method="post" action="/account/confirm" class="form">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <input type="hidden" name="next" value="{{ next }}">
+        <input type="hidden" name="repeat" value="{{ 'true' if repeat else 'false' }}">
+        <input type="hidden" name="username" value="{{ request.state.user.username }}" autocomplete="username">
+        <label for="password">{{ t(request, "login.password") }}</label>
+        <input type="password" id="password" name="password" autocomplete="current-password" autofocus required>
+        <button type="submit" class="button">{{ t(request, "confirm_dialog.confirm") }}</button>
+      </form>
+      {% if has_webauthn %}
+        <form data-webauthn-login data-webauthn-base="/account/confirm/webauthn" class="form stack-gap" autocomplete="off">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <input type="hidden" name="next" value="{{ next }}">
+          <input type="hidden" name="repeat" value="{{ 'true' if repeat else 'false' }}">
+          <button type="button" class="button button-secondary" data-webauthn-login-button>
+            {{ t(request, "auth.totp_challenge.use_passkey_button") }}
+          </button>
+          <p class="hint" data-webauthn-status></p>
+        </form>
+      {% endif %}
+    {% endif %}
+  </div>
+{% endblock %}
+
+{% block extra_scripts %}
+  <script src="{{ static_url('js/webauthn.js') }}" defer></script>
+{% endblock %}

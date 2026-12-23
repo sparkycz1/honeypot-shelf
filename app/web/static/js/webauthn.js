@@ -1,4 +1,5 @@
-/* WebAuthn/passkey registration and login-time authentication.
+/* WebAuthn/passkey registration, login-time authentication, and confirming
+ * an identity before a sensitive action (/account/confirm).
  *
  * Two ceremonies, both the same shape: fetch options (JSON, base64url-
  * encoded per the WebAuthn JSON serialization — see app.auth.webauthn's
@@ -94,7 +95,7 @@
     submitForm.action = actionUrl;
     submitForm.style.display = "none";
     for (const el of form.elements) {
-      if (el.name === "csrf_token" || el.name === "next" || el.name === "name" || el.name === "username") {
+      if (el.name === "csrf_token" || el.name === "next" || el.name === "name" || el.name === "username" || el.name === "repeat") {
         const hidden = document.createElement("input");
         hidden.type = "hidden";
         hidden.name = el.name;
@@ -139,7 +140,14 @@
     }
     setStatus(statusEl, "Follow your browser/device's prompt…");
     try {
-      const optionsResponse = await fetch("/account/webauthn/register/options");
+      const optionsResponse = await fetch("/account/webauthn/register/options", {
+        headers: { Accept: "application/json" },
+      });
+      if (optionsResponse.status === 403) {
+        // Settings -> Security asks for the password again first.
+        window.location.assign("/account/confirm?next=%2Faccount&repeat=1");
+        return;
+      }
       if (!optionsResponse.ok) {
         setStatus(statusEl, "Couldn't start passkey registration — reload and try again.");
         return;
@@ -170,9 +178,11 @@
       // page, which instead identifies the account via its own pending-
       // login cookie — see _resolve_webauthn_login_user's docstring.
       const usernameField = form ? form.querySelector("[name='username']") : null;
+      // /account/confirm names its own two addresses on the form.
+      const base = (form && form.dataset.webauthnBase) || "/login/webauthn";
       const optionsUrl = usernameField && usernameField.value
-        ? "/login/webauthn/options?username=" + encodeURIComponent(usernameField.value)
-        : "/login/webauthn/options";
+        ? base + "/options?username=" + encodeURIComponent(usernameField.value)
+        : base + "/options";
       const optionsResponse = await fetch(optionsUrl);
       if (!optionsResponse.ok) {
         setStatus(statusEl, "Couldn't start passkey sign-in — reload and try again.");
@@ -181,7 +191,7 @@
       const options = decodeRequestOptions(await optionsResponse.json());
       const credential = await navigator.credentials.get({ publicKey: options });
       const credentialJson = credentialToJson(credential, "authentication");
-      submitCredential("/login/webauthn/verify", form, credentialJson);
+      submitCredential(base + "/verify", form, credentialJson);
     } catch (err) {
       setStatus(statusEl, "Passkey sign-in was cancelled or failed: " + err.message);
     }

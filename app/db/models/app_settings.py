@@ -415,6 +415,10 @@ class AppSettings(Base):
     session_idle_timeout_minutes: Mapped[int] = mapped_column(
         Integer, default=720, nullable=False
     )
+    # Off = only the maximum length below ends a session.
+    session_idle_timeout_enabled: Mapped[bool] = mapped_column(
+        Boolean, default=True, server_default="true", nullable=False
+    )
     # ...and every session ends this long after sign-in, however active.
     session_absolute_max_hours: Mapped[int] = mapped_column(
         Integer, default=720, nullable=False
@@ -423,6 +427,19 @@ class AppSettings(Base):
     # account, and for how long — app.auth.login._register_failed_attempt.
     login_max_failed_attempts: Mapped[int] = mapped_column(Integer, default=5, nullable=False)
     login_lockout_minutes: Mapped[int] = mapped_column(Integer, default=15, nullable=False)
+    # Who must have an authenticator app or a passkey before doing anything
+    # else (a `SecondFactorRule` value) — app.auth.second_factor.
+    second_factor_required: Mapped[str] = mapped_column(
+        String(16), default="off", server_default="off", nullable=False
+    )
+    # Ask for the password or passkey again before a sensitive action when
+    # the last proof is older than this — app.auth.reauth.
+    reauth_enabled: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default="false", nullable=False
+    )
+    reauth_minutes: Mapped[int] = mapped_column(
+        Integer, default=15, server_default="15", nullable=False
+    )
     # IPs/CIDRs (one per line) allowed to reach the app at all — web UI,
     # REST API and WebSockets. NULL/empty = from anywhere.
     login_allowed_networks: Mapped[str | None] = mapped_column(Text, nullable=True)
