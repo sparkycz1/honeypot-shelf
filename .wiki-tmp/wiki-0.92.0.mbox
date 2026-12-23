@@ -1,0 +1,155 @@
+From 08b7a4f07e791244d97d727f2d2568c5029d8203 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Wed, 23 Dec 2026 12:19:15 +0000
+Subject: [PATCH] 0.92.0: what needs attention, status filter, themes and
+ accessibility
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01XMjHdYDd6aYds1TsDgMz14
+---
+ Architecture.md        | 17 +++++++++++++++++
+ Home.md                |  4 ++--
+ Honeypot-Management.md | 38 +++++++++++++++++++++++++++++++++++++-
+ REST-API.md            | 10 ++++++----
+ 4 files changed, 62 insertions(+), 7 deletions(-)
+
+diff --git a/Architecture.md b/Architecture.md
+index 54e93ed..9f8af17 100644
+--- a/Architecture.md
++++ b/Architecture.md
+@@ -233,6 +233,23 @@ project's own wiki for the exhaustive version. Specifically:
+ **Deliberately out of scope**: no AI assistant, no user-definable
+ roles.
+ 
++### 🎨 Theme and accessibility
++
++- **Three themes**: dark (the default), light, and *system*, which follows
++  the operating system. Chosen in the header, on My account or over the
++  API, and kept on the account (`User.theme`, `app.services.ui_theme`).
++- **One palette, two values.** Every `--color-*` variable in `style.css` is
++  `light-dark(<light>, <dark>)`; `data-theme` on `<html>` only sets
++  `color-scheme`. A new colour needs both values and nothing else.
++- **Contrast** meets WCAG AA (4.5:1 for text). Red and green *text* uses
++  `--color-danger-text` and `--color-ok-text`; the brand red and green are
++  for borders and fills.
++- **Keyboard and screen readers**: a "skip to content" link, a visible
++  focus ring, targets of at least 24 px, a name on every control and
++  table column, and one heading of level 1 per page. The one exception is
++  Swagger UI on `/api`, a third-party page with its own structure.
++- Checked with axe-core over every page in both themes (2026-12).
++
+ ### Secrets at rest
+ 
+ Every `*_encrypted` column is **AES-256-GCM** — a fresh random nonce
+diff --git a/Home.md b/Home.md
+index e40e7d7..86ac0db 100644
+--- a/Home.md
++++ b/Home.md
+@@ -70,8 +70,8 @@ flowchart LR
+ 
+ | | |
+ |---|---|
+-| 📊 **Dashboard** | Honeypots reporting or silent, SSH reachable, pending updates, events per day and per alert type — each account arranges its own |
+-| 🍯 **Honeypots** | Overview, monitoring charts, activity, history, updates with rollback, browser SSH terminal, logs, OpenCanary module editor, MAC address, watched files, hardware and warranties, compare two, bulk actions, tags, saved views, CSV/JSON export |
++| 📊 **Dashboard** | [What needs attention](Honeypot-Management#-what-needs-attention), worst first; counts that turn red only for a problem and open what they count; events per day and per alert type — each account arranges its own |
++| 🍯 **Honeypots** | Overview, monitoring charts, activity, history, updates with rollback, browser SSH terminal, logs, OpenCanary module editor, MAC address, watched files, hardware and warranties, compare two, bulk actions, tags, status filter, saved views, CSV/JSON export |
+ | 📋 **Events** | Every alert across the fleet, coloured by how serious it is, with filters and export; *ignored sources* for expected visitors |
+ | 🎯 **Attackers** | [One row per address](Events-and-Attackers#-attackers): what it did, on how many honeypots and companies, from which provider |
+ | 🧱 **Blocklist** | [A list of attackers](Events-and-Attackers#-the-blocklist) a company's firewall downloads by itself; off by default |
+diff --git a/Honeypot-Management.md b/Honeypot-Management.md
+index d3bd94e..9d5cfbe 100644
+--- a/Honeypot-Management.md
++++ b/Honeypot-Management.md
+@@ -37,6 +37,36 @@ The SSH management layer comes from the sister project
+ called a machine; the rest of this page is about what is specific to
+ honeypots.
+ 
++## 🚦 What needs attention
++
++One place in the code (`app.services.attention`) decides what is wrong
++with a honeypot. The Dashboard's **Needs attention** list, the honeypot
++list and `GET /api/v1/attention` all read it, so they always agree.
++
++![Honeypot list, problems first](https://raw.githubusercontent.com/sparkycz1/honeypot-shelf/main/docs/screenshots/honeypots.png)
++
++| | Problem | Means |
++|---|---|---|
++| 🔴 | **The SSH host key changed** | reinstalled, or somebody in between ([below](#-when-a-honeypots-ssh-host-key-changes)) |
++| 🔴 | **SSH does not answer** | the last reachability check failed |
++| 🔴 | **OpenCanary stopped reporting** | its log was not read lately |
++| 🟡 | **Host key not confirmed**, **never reported** | setup is not finished |
++| 🟡 | **A disk will be full within a week** | from the disk forecast |
++| 🟡 | **A system service failed** | a systemd unit is down |
++| 🟡 | **The SSH account is missing something** | the readiness check found a gap |
++| 🟡 | **Security updates**, **a reboot**, **failed update check** | shown only to those who may write to the honeypot |
++
++- **Colour means a problem.** A honeypot that is fine shows a quiet dot; a
++  Dashboard tile turns red or amber only when it counts something wrong,
++  and clicking it opens exactly those honeypots.
++- **The list shows problems first**, then goes by name. Its status filter
++  (`/honeypots?status=problem`, `silent`, `unreachable`, `security`, ...)
++  is kept by saved views and by the inventory export. *Needs attention*
++  there leaves out a disk filling up, a failed service and an incomplete
++  account: those are worked out one honeypot at a time.
++- **"I know about this one"**: an acknowledged honeypot leaves the list of
++  problems until it recovers or the time you chose passes.
++
+ ## 🔑 When a honeypot's SSH host key changes
+ 
+ Every connection checks the server's key against the pinned fingerprint
+@@ -396,7 +426,7 @@ limit).
+   / `.delete`. API: `POST /api/v1/honeypots/{id}/notes`,
+   `DELETE .../notes/{note_id}`.
+ - **Inventory export** (`/honeypots/inventory.csv`) is a read-only report
+-  of every honeypot matching the list's current search and tags — unlike
++  of every honeypot matching the list's current search, tags and status — unlike
+   `/honeypots/config/export`, which is the structural import/export
+   round trip. Audited as `honeypot.inventory_export`.
+ - **Whose tags are offered**: the filter and the suggestions list only
+@@ -651,6 +681,12 @@ happened.
+   tinted. Small panels (a status badge, the update panel) are marked
+   `data-flash-swap`: the same, plus a brief highlight when their text
+   changed.
++- **A refresh changes only what differs.** Panels without charts are
++  *morphed* (htmx `innerMorph` / `outerMorph`): the focus, a selection and
++  an opened box stay. Panels with charts are still replaced, because
++  `monitoring-chart.js` sets up new nodes.
++- **Counts are drawn as steps** with whole numbers (events per day,
++  honeypots reporting, uptime): there is nothing between two counts.
+ - **A click that fails says so** in the corner of the page
+   (`request-errors.js`). Background refreshes stay silent and try again.
+ - **The honeypot list's bulk bar** shows once a row is ticked
+diff --git a/REST-API.md b/REST-API.md
+index 3d3684b..ac905b0 100644
+--- a/REST-API.md
++++ b/REST-API.md
+@@ -99,7 +99,8 @@ curl -H "$AUTH" -H "Content-Type: application/json" -X POST "$API/maintenance-wi
+ 
+ | Method | Path | What it does |
+ |---|---|---|
+-| `GET` | `/api/v1/honeypots` | List honeypots you may see (`?tag=`, `&tag_mode=and`) |
++| `GET` | `/api/v1/honeypots` | List honeypots you may see (`?tag=`, `&tag_mode=and`; `?status=` one of `problem`, `reporting`, `silent`, `unreachable`, `updates`, `security`, `reboot`, the last three only among honeypots you may write; anything else gets 422) |
++| `GET` | `/api/v1/attention` | [What needs attention](Honeypot-Management#-what-needs-attention): one entry per problem (`problem`, `severity`, `honeypots`), worst first |
+ | `POST` | `/api/v1/honeypots` | Add a honeypot |
+ | `GET` | `/api/v1/honeypots/{id}` | One honeypot: facts, status, hardware, disk forecast |
+ | `PUT` | `/api/v1/honeypots/{id}` | Edit it |
+@@ -280,12 +281,13 @@ say `has_channel_token`, and leaving it out of an edit keeps it.
+ 
+ | Method | Path | What it does |
+ |---|---|---|
+-| `GET` | `/api/v1/account` | Who the token belongs to, and its access |
++| `GET` | `/api/v1/account` | Who the token belongs to, its access, language and `theme` |
+ | `POST` | `/api/v1/account/locale` | Change your UI language |
++| `POST` | `/api/v1/account/theme` | Colour theme: `{"theme": "dark"}`, `"light"` or `"system"` |
+ | `GET` | `/api/v1/locales` | Available languages |
+-| `GET` / `POST` / `DELETE` | `/api/v1/account/saved-views[/{id}]` | Saved honeypot-list views |
++| `GET` / `POST` / `DELETE` | `/api/v1/account/saved-views[/{id}]` | Saved honeypot-list views (`q`, `tag`, `tag_mode`, `status`) |
+ | `GET` / `POST` / `DELETE` | `/api/v1/account/saved-log-views[/{id}]` | Saved Logs-tab views |
+-| `GET` / `PUT` | `/api/v1/account/dashboard-layout` | Your Dashboard's section order |
++| `GET` / `PUT` | `/api/v1/account/dashboard-layout` | Your Dashboard's section order (`attention`, `overview`, `companies`, `trend`, `types`, `recent`) |
+ 
+ ### 👑 Superadmin only
+ 
+-- 
+2.43.0
+
