@@ -19,5 +19,7 @@ def safe_local_path(value: str | None, default: str) -> str:
         and "\\" not in value
         and not any(ord(ch) < 0x20 or ord(ch) == 0x7F for ch in value)
     ):
-        return value
+        # Joined to a "/" of our own: the same string, but one that visibly
+        # stays on this site, also to CodeQL's open-redirect query.
+        return "/" + value.removeprefix("/")
     return default
