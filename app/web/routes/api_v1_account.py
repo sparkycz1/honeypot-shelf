@@ -33,7 +33,7 @@ from app.db.models.saved_log_view import SavedLogView
 from app.db.models.user import User
 from app.db.session import get_db
 from app.i18n import Locale, available_locales, get_locale
-from app.services import dashboard_layout
+from app.services import dashboard_layout, ui_theme
 from app.services.saved_log_views import (
     build_log_query_string,
     create_saved_log_view,
@@ -73,6 +73,7 @@ async def get_account_api(user: User = Depends(get_api_token_user)) -> dict[str,
         "username": user.username,
         "display_name": user.display_name,
         "locale": user.locale or "en",
+        "theme": ui_theme.normalize(user.theme),
         "is_superadmin": user.is_superadmin,
         "memberships": [
             {"company_id": str(m.company_id), "access_level": m.access_level.value}
@@ -112,6 +113,27 @@ async def update_own_locale_api(
     return {"locale": resolved.code}
 
 
+class _ThemeUpdate(BaseModel):
+    theme: str = Field(pattern="^(dark|light|system)$")
+
+
+@router.post("/account/theme")
+async def update_own_theme_api(
+    payload: _ThemeUpdate,
+    db: AsyncSession = Depends(get_db),
+    user: User = Depends(get_api_token_user),
+) -> dict[str, object]:
+    """The API equivalent of `POST /theme` (the header toggle and the
+    Account page): `dark`, `light` or `system` (follow the operating
+    system), for this account in every browser."""
+    account = await db.get(User, user.id)
+    assert account is not None
+    account.theme = ui_theme.normalize(payload.theme)
+    # Not audited: a display preference, like the Dashboard layout.
+    await db.commit()
+    return {"theme": account.theme}
+
+
 def _saved_view_to_dict(view: SavedHoneypotView) -> dict[str, object]:
     return {
         "id": str(view.id),
@@ -143,6 +165,7 @@ class _SavedViewCreate(BaseModel):
     # pre-multi-tag API, which only ever sent one.
     tag: str | list[str] = Field(default_factory=list)
     tag_mode: str = "or"
+    status: str = ""
 
     @field_validator("tag")
     @classmethod
@@ -160,7 +183,8 @@ async def create_saved_view_api(
     user: User = Depends(get_api_token_user),
 ) -> dict[str, object]:
     query_string = build_query_string(
-        {"q": payload.q, "tag": payload.tag, "tag_mode": payload.tag_mode}
+        {"q": payload.q, "tag": payload.tag, "tag_mode": payload.tag_mode,
+         "status": payload.status}
     )
     try:
         view = await create_saved_view(db, user.id, payload.name, query_string)

@@ -23,7 +23,7 @@ from app.core.config import get_settings
 from app.core.version import APP_VERSION, get_git_commit
 from app.i18n import DEFAULT_LOCALE_CODE, get_locale, translate_message
 from app.i18n import translate as _translate
-from app.services import acknowledgements, honeypot_status
+from app.services import acknowledgements, attention, honeypot_status, ui_theme
 from app.services.geoip_display import country_flag, is_internal_address
 from app.services.opencanary_logtypes import localized_logtype_label, logtype_label
 from app.ssh.updates import reboot_hint_packages
@@ -234,6 +234,16 @@ def t(request: Request, key: str, **kwargs: object) -> str:
 
 
 templates.env.globals["t"] = t
+
+
+def _ui_theme(request: Request) -> str:
+    """`dark`, `light` or `system` for this viewer (`app.services.ui_theme`)."""
+    return ui_theme.resolve(getattr(request.state, "user", None), request.cookies.get("theme"))
+
+
+templates.env.globals["ui_theme"] = _ui_theme
+templates.env.globals["ui_theme_next"] = ui_theme.NEXT
+templates.env.globals["problems_of"] = attention.problems_of
 
 
 def message_text(request: Request, message: object) -> str:

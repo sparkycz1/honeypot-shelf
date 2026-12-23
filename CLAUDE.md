@@ -246,6 +246,16 @@ something here works a certain way.
   (`SPOOFABLE_TYPES`) only when the company asked for scans; sharing
   between companies gives addresses only. Its feed URL is a secret: only
   the hash is stored, and `app.core.logging` keeps it out of the access log.
+- **What is wrong with a honeypot** is decided in one place,
+  `app.services.attention`: the Dashboard's list and tiles, the list's
+  order and `status` filter and `GET /api/v1/attention` all read it. A new
+  problem gets a `Kind`, a Python and (if a list sorts by it) an SQL form,
+  and `attention.*` keys; colour on a page is for problems only.
+- **Theme and contrast**: every `--color-*` is `light-dark(<light>,
+  <dark>)`, and `data-theme` (dark, light, system; `app.services.ui_theme`)
+  only sets `color-scheme`. Red and green *text* uses
+  `--color-danger-text`/`--color-ok-text`, the plain ones are for borders
+  and fills. Aim for WCAG AA: 4.5:1, 24px targets, a name on every control.
 - **Unusual-activity notifications** (`app.services.unusual_events`) are
   announced once: `UnusualNotice` remembers it, `muted_until` marks one a
   maintenance window swallowed, so it is news again afterwards.
@@ -289,7 +299,9 @@ something here works a certain way.
   route that deletes something for good, opens a shell or changes how
   someone signs in takes `recent_auth_or_back_to("<page>")` (a form) or
   `require_recent_auth` (a page).
-- **Self-refreshing panels** carry `data-quiet-swap` (a whole page's
+- **Self-refreshing panels** swap with `innerMorph`/`outerMorph` (focus and
+  open boxes stay), except where charts live, whose script expects new
+  nodes. They carry `data-quiet-swap` (a whole page's
   content) or `data-flash-swap` (a smaller panel, highlighted when its
   text changed); `quiet-swap.js` drops a response identical to the last.
 - **Error texts are written in English where they arise** (validation,

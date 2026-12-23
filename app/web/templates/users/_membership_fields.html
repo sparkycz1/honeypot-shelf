@@ -17,7 +17,7 @@
         <tr>
           <td>{{ company.name }}</td>
           <td>
-            <select name="membership__{{ company.id }}">
+            <select name="membership__{{ company.id }}" aria-label="{{ company.name }}">
               <option value="" {{ 'selected' if not current else '' }}>{{ t(request, "users.field.no_access") }}</option>
               {% for level in access_levels %}
                 <option value="{{ level.value }}" {{ 'selected' if current == level else '' }}>{{ t(request, "users.field.access_level_read_write") if level.value == "read_write" else t(request, "users.field.access_level_read_only") }}</option>

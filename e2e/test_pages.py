@@ -354,6 +354,83 @@ def test_a_change_in_a_small_panel_is_highlighted(page: Any) -> None:
     assert page.problems == []
 
 
+def test_a_refresh_changes_only_what_differs(page: Any) -> None:
+    """The facts panel is morphed, not rebuilt: what somebody is on stays."""
+    _open(page, _first_href(page, "/honeypots", "/honeypots/"))
+    button = page.locator("#facts-panel button").first
+    button.focus()
+    page.evaluate("document.querySelector('#facts-panel button').kept = true")
+
+    def changed(route: Any) -> None:
+        response = route.fetch()
+        route.fulfill(response=response, body=response.text() + "<p>one more fact</p>")
+
+    page.route("**/facts-panel", changed)
+    page.evaluate("document.body.dispatchEvent(new Event('live-facts'))")
+    page.locator("#facts-panel", has_text="one more fact").wait_for()
+    assert page.evaluate("document.activeElement.kept") is True
+    assert page.problems == []
+
+
+def test_a_morphed_status_panel_keeps_asking_once(page: Any) -> None:
+    """Its own element is morphed each time; its listeners must not add up."""
+    _open(page, _first_href(page, "/honeypots", "/honeypots/"))
+    asked: list[str] = []
+
+    def changed(route: Any) -> None:
+        asked.append(route.request.url)
+        response = route.fetch()
+        body = response.text().replace("</span>", f"</span> no. {len(asked)}", 1)
+        route.fulfill(response=response, body=body)
+
+    page.route("**/status-panel", changed)
+    for count in (1, 2, 3):
+        page.evaluate("document.body.dispatchEvent(new Event('live-status'))")
+        page.locator("#honeypot-status", has_text=f"no. {count}").wait_for()
+        page.wait_for_timeout(200)
+        assert len(asked) == count
+    assert page.problems == []
+
+
+def test_the_system_theme_follows_the_operating_system(page: Any) -> None:
+    _open(page, "/dashboard")
+    page.evaluate("document.documentElement.dataset.theme = 'system'")
+    seen = []
+    for scheme in ("dark", "light"):
+        page.emulate_media(color_scheme=scheme)
+        seen.append(page.evaluate("getComputedStyle(document.body).backgroundColor"))
+    assert seen == ["rgb(10, 25, 41)", "rgb(246, 241, 231)"]
+
+
+def test_the_api_docs_follow_the_system_theme_too(page: Any) -> None:
+    _open(page, "/dashboard")
+    page.locator(".theme-toggle").click()  # dark -> light
+    page.locator("html[data-theme=light]").wait_for()
+    page.locator(".theme-toggle").click()  # light -> system
+    page.locator("html[data-theme=system]").wait_for()
+    page.emulate_media(color_scheme="light")
+    _open(page, "/api")
+    page.locator("html:not(.dark-mode) .swagger-ui .info").wait_for()
+    page.emulate_media(color_scheme="dark")
+    page.locator("html.dark-mode").wait_for()
+    page.goto("/dashboard")
+    page.locator(".theme-toggle").click()  # back to dark for the other tests
+    page.locator("html[data-theme=dark]").wait_for()
+
+
+def test_the_phone_menu_works_from_the_keyboard(page: Any) -> None:
+    page.set_viewport_size({"width": 390, "height": 800})
+    _open(page, "/dashboard")
+    link = page.locator(".site-header nav a").first
+    assert not link.is_visible()  # and so not reached by Tab either
+    page.locator("#nav-toggle").focus()
+    page.keyboard.press("Space")
+    link.wait_for(state="visible")
+    page.keyboard.press("Tab")
+    assert page.evaluate("document.activeElement.closest('nav') !== null")
+    assert page.problems == []
+
+
 def test_the_manufacturer_list_opens_narrows_and_picks(page: Any) -> None:
     _open(page, "/initialize")
     box = page.locator("#mac_vendor_q")

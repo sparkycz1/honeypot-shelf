@@ -11,6 +11,7 @@
   </div>
 
   {{ render_tabnav(tabs, active_tab) }}
+  <h2 class="sr-only">{{ t(request, "honeypots.monitoring.title") }}</h2>
 
   {# Auto-refreshes on its own (every 30s, as a fallback) and instantly
      whenever a background job publishes a `live-monitoring`/`live-status`

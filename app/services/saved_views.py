@@ -15,6 +15,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models.saved_honeypot_view import SavedHoneypotView
+from app.services.attention import status_filter
 
 # The only query parameters a saved view may capture — the honeypot list's
 # actual filters, in a fixed, stable order so two views built from the
@@ -23,7 +24,7 @@ from app.db.models.saved_honeypot_view import SavedHoneypotView
 # *filter*, not an arbitrary querystring (see the model's own docstring).
 # `tag` is repeatable (a view can capture more than one tag); everything
 # else is single-valued.
-ALLOWED_VIEW_PARAMS = ("q", "tag", "tag_mode")
+ALLOWED_VIEW_PARAMS = ("q", "tag", "tag_mode", "status")
 _MULTI_VALUED_PARAMS = frozenset({"tag"})
 
 MAX_VIEW_NAME_LENGTH = 100
@@ -52,6 +53,8 @@ def build_query_string(params: dict[str, str | list[str]]) -> str:
             if cleaned:
                 ordered[key] = cleaned
         elif value.strip():
+            if key == "status" and status_filter(value) is None:
+                continue
             if key == "tag_mode" and (value != "and" or len(ordered.get("tag", [])) < 2):
                 continue
             ordered[key] = value

@@ -18,7 +18,7 @@
     id="notification-history-content"
     hx-get="/account/notifications/history/panel"
     hx-trigger="every 30s, live-notification from:body"
-    hx-swap="innerHTML"
+    hx-swap="innerMorph"
     data-flash-swap
   >
     {% include "partials/_notification_history_content.html" %}

@@ -21,7 +21,7 @@ from dataclasses import dataclass
 from typing import Any
 
 # In the order they appear when an account has not arranged anything.
-SECTIONS = ("overview", "companies", "trend", "types", "recent")
+SECTIONS = ("attention", "overview", "companies", "trend", "types", "recent")
 
 
 class UnknownSectionError(ValueError):
@@ -59,6 +59,10 @@ def resolve(stored: Any) -> Layout:
     for key in raw_order if isinstance(raw_order, list) else []:
         if key in SECTIONS and key not in order:
             order.append(key)
+    # What needs attention goes to the top, also of a layout saved before
+    # there was such a section; any other new one goes to the end.
+    if "attention" not in order:
+        order.insert(0, "attention")
     order.extend(key for key in SECTIONS if key not in order)
     hidden = frozenset(
         key for key in (raw_hidden if isinstance(raw_hidden, list) else []) if key in SECTIONS

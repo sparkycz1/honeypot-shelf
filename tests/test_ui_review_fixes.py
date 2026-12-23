@@ -68,13 +68,15 @@ async def test_ssh_and_opencanary_state_are_named_apart_on_every_page(
         last_seen_at=datetime.now(UTC) - timedelta(hours=1),
     )
 
-    for url in ("/honeypots", f"/honeypots/{honeypot_id}"):
-        page = (await client.get(url)).text
-        assert "SSH reachable" in page, url
-        assert "OpenCanary silent" in page, url
+    detail = (await client.get(f"/honeypots/{honeypot_id}")).text
+    assert "SSH reachable" in detail and "OpenCanary silent" in detail
+    # The list names only what is wrong.
+    listed = (await client.get("/honeypots")).text
+    assert "badge-error\">OpenCanary silent" in listed
+    assert "badge-error\">SSH unreachable" not in listed
 
     dashboard = (await client.get("/dashboard")).text
-    for label in ("OpenCanary reporting", "OpenCanary silent", "SSH reachable"):
+    for label in ("OpenCanary reporting", "OpenCanary silent", "SSH unreachable"):
         assert f'<span class="stat-label">{label}</span>' in dashboard
 
     company = (await client.get(f"/companies/{company_id}")).text
@@ -86,8 +88,10 @@ async def test_ssh_and_opencanary_state_are_named_apart_on_every_page(
 async def test_a_honeypot_never_polled_is_not_called_silent(
     client: Any, db_session_factory: Any
 ) -> None:
-    await _honeypot(db_session_factory, is_reachable=None)
-    page = (await client.get("/honeypots")).text
+    honeypot_id, _company_id = await _honeypot(db_session_factory, is_reachable=None)
+    listed = (await client.get("/honeypots")).text
+    assert "badge-warn\">Never reported" in listed
+    page = (await client.get(f"/honeypots/{honeypot_id}")).text
     assert "SSH not checked yet" in page
     assert "OpenCanary: no data yet" in page
 
@@ -275,7 +279,7 @@ async def test_a_changed_host_key_is_reported_and_can_be_accepted(
     assert "The SSH host key has changed." in overview
     assert _NEW_KEY in overview
     assert f'href="/honeypots/{honeypot_id}/edit#host-key"' in overview
-    assert "SSH key changed" in (await client.get("/honeypots")).text
+    assert "Host key changed" in (await client.get("/honeypots")).text
 
     # ...and accepted from the honeypot's settings.
     settings = (await client.get(f"/honeypots/{honeypot_id}/edit")).text

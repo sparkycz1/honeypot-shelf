@@ -6,7 +6,13 @@ window.addEventListener("DOMContentLoaded", function () {
   // Swagger UI's own dark palette hangs off `html.dark-mode`. The standalone
   // top bar used to set that class; without it, follow the app's theme.
   var root = document.documentElement;
-  root.classList.toggle("dark-mode", root.dataset.theme !== "light");
+  var systemDark = window.matchMedia("(prefers-color-scheme: dark)");
+  function followTheme() {
+    var dark = root.dataset.theme === "system" ? systemDark.matches : root.dataset.theme !== "light";
+    root.classList.toggle("dark-mode", dark);
+  }
+  followTheme();
+  systemDark.addEventListener("change", followTheme);
   window.ui = SwaggerUIBundle({
     url: mount.dataset.openapiUrl,
     dom_id: "#swagger-ui",

@@ -41,7 +41,7 @@ from app.db.models.user import User
 from app.db.session import get_db
 from app.schemas.honeypot import HoneypotCreate
 from app.schemas.honeypot_config import HoneypotConfigExport
-from app.services import hardware_inventory, honeypot_compare
+from app.services import attention, hardware_inventory, honeypot_compare
 from app.services.event_search import parse_uuid
 from app.services.honeypot_actions import (
     send_power_to_honeypots,
@@ -157,6 +157,7 @@ async def list_honeypots(
     q: str = "",
     tag: list[str] = Query(default=[]),
     tag_mode: str = "or",
+    status_: str = Query("", alias="status"),
     page: int = 1,
 ) -> Response:
     page = max(page, 1)
@@ -165,10 +166,15 @@ async def list_honeypots(
     if q.strip():
         query = query.where(honeypot_search_clause(q))
     query = apply_tag_filter(query, tag, tag_mode)
+    wanted = attention.status_filter(status_)
+    if wanted is not None:
+        query = query.where(attention.matches_status(current_user, wanted))
 
     offset = (page - 1) * _HONEYPOT_LIST_PAGE_SIZE
     result = await db.execute(
-        query.order_by(Honeypot.name).offset(offset).limit(_HONEYPOT_LIST_PAGE_SIZE + 1)
+        query.order_by(attention.problems_first(current_user), Honeypot.name, Honeypot.id)
+        .offset(offset)
+        .limit(_HONEYPOT_LIST_PAGE_SIZE + 1)
     )
     honeypots = list(result.scalars().all())
     has_more = len(honeypots) > _HONEYPOT_LIST_PAGE_SIZE
@@ -200,6 +206,7 @@ async def list_honeypots(
             "q": q,
             "tag": tag,
             "tag_mode": tag_mode,
+            "status": wanted.value if wanted else "",
             "page": page,
             "has_more": has_more,
             "view_mode": view_mode,
@@ -263,12 +270,15 @@ async def save_honeypot_view(
     q: str = Form(""),
     tag: list[str] = Form(default=[]),
     tag_mode: str = Form("or"),
+    status_: str = Form("", alias="status"),
 ) -> Response:
     """"Save this view" on the honeypot list — captures only the known
     filter fields (never an arbitrary querystring, see
     `app.services.saved_views`), so a saved view always replays as exactly
     the same filtered `GET /honeypots` request."""
-    query_string = build_query_string({"q": q, "tag": tag, "tag_mode": tag_mode})
+    query_string = build_query_string(
+        {"q": q, "tag": tag, "tag_mode": tag_mode, "status": status_}
+    )
     if not name.strip():
         return RedirectResponse(
             url=f"/honeypots?{query_string}", status_code=status.HTTP_303_SEE_OTHER
@@ -618,6 +628,7 @@ async def export_honeypot_inventory(
     q: str = "",
     tag: list[str] = Query(default=[]),
     tag_mode: str = "or",
+    status_: str = Query("", alias="status"),
 ) -> Response:
     """The honeypot list as a spreadsheet — every honeypot matching the
     current search/tag filter (not just the visible page), with the status,
@@ -630,6 +641,8 @@ async def export_honeypot_inventory(
     if q.strip():
         query = query.where(honeypot_search_clause(q))
     query = apply_tag_filter(query, tag, tag_mode)
+    if (wanted := attention.status_filter(status_)) is not None:
+        query = query.where(attention.matches_status(current_user, wanted))
     honeypots = list((await db.execute(query.order_by(Honeypot.name))).scalars().all())
 
     buffer = io.StringIO()

@@ -63,7 +63,7 @@
   <h2>{{ t(request, "honeypots.updates.history.history_heading") }}</h2>
 
   <form method="get" class="search-form">
-    <select name="status_filter">
+    <select name="status_filter" aria-label="{{ t(request, 'honeypots.updates.history.col_status') }}">
       <option value="" {% if not status_filter %}selected{% endif %}>{{ t(request, "honeypots.updates.history.any_status") }}</option>
       {% for s in statuses %}
         <option value="{{ s.value }}" {% if status_filter == s.value %}selected{% endif %}>
@@ -85,7 +85,7 @@
           <th>{{ t(request, "honeypots.updates.history.col_strategy") }}</th>
           <th>{{ t(request, "honeypots.updates.history.col_status") }}</th>
           <th>{{ t(request, "honeypots.updates.history.col_finished") }}</th>
-          <th></th>
+          <th><span class="sr-only">{{ t(request, "common.actions") }}</span></th>
         </tr>
       </thead>
       <tbody>

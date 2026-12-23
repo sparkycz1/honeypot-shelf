@@ -4,7 +4,31 @@
    (app.services.dashboard_layout). Each still checks it has something to
    show. #}
 {% for section_key in layout.visible %}
-{% if section_key == 'overview' %}
+{% if section_key == 'attention' %}
+{% if honeypot_stats.total %}
+<section class="panel" id="attention">
+  <h2>{{ t(request, "dashboard.section.attention") }}</h2>
+  {% if attention %}
+  <ul class="attention-list">
+    {% for entry in attention %}
+      <li class="attention-item attention-{{ entry.kind.severity }}">
+        <span class="badge badge-{{ entry.kind.severity }}">{{ t(request, "attention.severity." ~ entry.kind.severity) }}</span>
+        <div>
+          <strong>{{ t(request, "attention." ~ entry.kind.key) }}</strong>
+          <span class="attention-where">
+            {% for honeypot in entry.shown %}<a href="/honeypots/{{ honeypot.id }}{{ entry.kind.page if entry.kind.page.startswith('#') or can_write_honeypot(current_user, honeypot) else '' }}">{{ honeypot.name }}</a>{% if not loop.last %}, {% endif %}{% endfor %}
+            {% if entry.honeypots | length > entry.shown | length %}<a href="/honeypots?status=problem">{{ t(request, "attention.more", count=entry.honeypots | length - entry.shown | length) }}</a>{% endif %}
+          </span>
+        </div>
+      </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="hint"><span class="status-dot status-dot-ok" aria-hidden="true"></span> {{ t(request, "attention.none") }}</p>
+  {% endif %}
+</section>
+{% endif %}
+{% elif section_key == 'overview' %}
 <section class="panel">
   <h2>
     {% if current_user.is_superadmin %}{{ t(request, "dashboard.all_companies") }}
@@ -12,31 +36,22 @@
     {% else %}{{ t(request, "dashboard.your_companies") }}
     {% endif %}
   </h2>
+  {# Each tile opens exactly what it counts, and is coloured only when it
+     counts something wrong. #}
+  {% macro tile(value, label, href, level='') %}
+    <a class="stat-card stat-card-link{% if level and value %} stat-card-{{ level }}{% endif %}" href="{{ href }}">
+      <span class="stat-value">{{ value }}</span>
+      <span class="stat-label">{{ label }}</span>
+    </a>
+  {% endmacro %}
   <div class="stat-grid">
-    <div class="stat-card">
-      <span class="stat-value">{{ honeypot_stats.total }}</span>
-      <span class="stat-label">{{ t(request, "nav.honeypots") }}</span>
-    </div>
-    <div class="stat-card">
-      <span class="stat-value">{{ honeypot_stats.online }}</span>
-      <span class="stat-label">{{ t(request, "dashboard.canary_online") }}</span>
-    </div>
-    <div class="stat-card">
-      <span class="stat-value">{{ honeypot_stats.offline }}</span>
-      <span class="stat-label">{{ t(request, "dashboard.canary_offline") }}</span>
-    </div>
-    <div class="stat-card">
-      <span class="stat-value">{{ honeypot_stats.ssh_reachable }}</span>
-      <span class="stat-label">{{ t(request, "dashboard.ssh_reachable") }}</span>
-    </div>
-    <div class="stat-card">
-      <span class="stat-value">{{ event_stats.last_24h }}</span>
-      <span class="stat-label">{{ t(request, "dashboard.events_24h") }}</span>
-    </div>
-    <div class="stat-card">
-      <span class="stat-value">{{ event_stats.last_7d }}</span>
-      <span class="stat-label">{{ t(request, "dashboard.events_7d") }}</span>
-    </div>
+    {{ tile(honeypot_stats.total, t(request, "nav.honeypots"), "/honeypots") }}
+    {{ tile(honeypot_stats.online, t(request, "dashboard.canary_online"), "/honeypots?status=reporting") }}
+    {{ tile(honeypot_stats.offline, t(request, "dashboard.canary_offline"), "/honeypots?status=silent", "danger") }}
+    {{ tile(honeypot_stats.ssh_unreachable, t(request, "dashboard.ssh_unreachable"), "/honeypots?status=unreachable", "danger") }}
+    {% if current_user.can_write() %}{{ tile(honeypot_stats.security_updates, t(request, "dashboard.security_updates"), "/honeypots?status=security", "warn") }}{% endif %}
+    {{ tile(event_stats.last_24h, t(request, "dashboard.events_24h"), "/events?range=24h") }}
+    {{ tile(event_stats.last_7d, t(request, "dashboard.events_7d"), "/events?range=7d") }}
   </div>
   <p class="hint">
     <a href="/honeypots">{{ t(request, "dashboard.all_honeypots") }}</a>
@@ -79,13 +94,13 @@
   {% set updates_label = t(request, "dashboard.trend.needs_updates") %}
   <div class="monitoring-grid">
     {{ chart_card(events_label, none,
-         chart([(events_label, trend_events)], trend_timestamps, time_format='%d.%m.', colors=(chart_palette[2],)),
+         chart([(events_label, trend_events)], trend_timestamps, steps=true, whole=true, time_format='%d.%m.', colors=(chart_palette[2],)),
          wide=true) }}
     {{ chart_card(online_label, none,
-         chart([(online_label, trend_online)], trend_timestamps, time_format='%d.%m.', colors=(chart_palette[1],))) }}
+         chart([(online_label, trend_online)], trend_timestamps, steps=true, whole=true, time_format='%d.%m.', colors=(chart_palette[1],))) }}
     {% if current_user.can_write() %}
     {{ chart_card(updates_label, none,
-         chart([(updates_label, trend_needs_updates)], trend_timestamps, time_format='%d.%m.', colors=(chart_palette[3],))) }}
+         chart([(updates_label, trend_needs_updates)], trend_timestamps, steps=true, whole=true, time_format='%d.%m.', colors=(chart_palette[3],))) }}
     {% endif %}
   </div>
 </section>
@@ -101,7 +116,7 @@
   {% endfor %}
   <div class="monitoring-grid">
     {{ chart_card(t(request, "dashboard.by_type_chart"), none,
-         chart(by_type, activity.bucket_timestamps, stacked=true, time_format='%H:%M'),
+         chart(by_type, activity.bucket_timestamps, stacked=true, steps=true, whole=true, time_format='%H:%M'),
          filter=(by_type | length > 4)) }}
     <section class="chart-card">
       <header class="chart-card-header">

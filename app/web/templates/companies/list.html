@@ -22,7 +22,7 @@
     id="companies-list-content"
     hx-get="/companies/panel?q={{ q | urlencode }}"
     hx-trigger="every 30s, live-audit from:body throttle:5s"
-    hx-swap="innerHTML"
+    hx-swap="innerMorph"
     data-quiet-swap
   >
     {% include "partials/_companies_list_content.html" %}
