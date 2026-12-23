@@ -326,7 +326,7 @@ def lookup_provider(
     except (ValueError, geoip2.errors.AddressNotFoundError):
         return None
     except Exception:
-        logger.exception("Provider lookup failed for %s", ip_str)
+        logger.exception("Provider lookup failed")
         return None
     if found.autonomous_system_number is None:
         return None
