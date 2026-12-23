@@ -269,8 +269,20 @@ something here works a certain way.
   (`app.tasks.jobs._matching_notification_rules`): it outlives their access.
 - **OpenCanary templates** (`app.services.opencanary_templates`) decide
   every decoy service and nothing else in `opencanary.conf`; a service on
-  the port the honeypot is managed over stays off. OpenCanary runs its TCP
-  banners only with `tcpbanner.enabled` on, which `build_write_command` sets.
+  the port the honeypot is managed over stays off. The Config tab
+  (`?template=`), the API and the templates page share one `merge`.
+- **Every write of `opencanary.conf` goes through `settle` and `problems`**
+  (`app.ssh.opencanary_config`, called by the write job): OpenCanary does not
+  start when two `*.port` settings are equal, even of services that are off,
+  so `settle` parks those on 20001 and up, and `problems` refuses what would
+  not run or would take the management port.
+- **Skins** (`app.ssh.opencanary_skins`): web pages live in
+  `app/opencanary_skins` and reach a honeypot only with a saved
+  configuration, as `http.skin` = an absolute path; people and the API see
+  the short name. A page is ASCII, loads nothing, names no maker and has
+  `username`, `password` and the `STARTERR` marks. After changing one run
+  `python -m e2e.skin_previews`. OpenCanary's own `basicLogin` answers `/`
+  with an error, so no template uses it.
 - **Lists load honeypots without their inventories**
   (`app.db.honeypot_columns`: `without_details`, `names_only`,
   `honeypot_of`); a column left out raises when read. `Company.honeypots`

@@ -148,6 +148,12 @@ from app.ssh.opencanary_config import (
 from app.ssh.opencanary_config import (
     parse_config as opencanary_parse_config,
 )
+from app.ssh.opencanary_config import (
+    problems as opencanary_problems,
+)
+from app.ssh.opencanary_config import (
+    settle as opencanary_settle,
+)
 from app.ssh.packages import gather_packages
 from app.ssh.power import PowerAction, send_power_command
 from app.ssh.reachability import ReachabilityResult, check_reachable
@@ -607,15 +613,23 @@ def refresh_mac_vendor_list(*, only_if_due: bool = True) -> dict[str, Any]:
     return asyncio.run(_refresh_mac_vendor_list(only_if_due=only_if_due))
 
 
-async def _read_honeypot_opencanary_config(
-    honeypot_id: str, *, with_ssh_port: bool = False
-) -> dict[str, Any]:
+async def _port_arrived_at(
+    conn: asyncssh.SSHClientConnection, seconds: float
+) -> int | None:
+    """The port of the honeypot's own SSH server, as it sees this
+    connection: behind a port forward, `Honeypot.port` is another."""
+    reply = await conn.run('echo "${SSH_CONNECTION##* }"', check=False, timeout=seconds)
+    text = str(reply.stdout or "").strip()
+    return int(text) if text.isascii() and text.isdigit() else None
+
+
+async def _read_honeypot_opencanary_config(honeypot_id: str) -> dict[str, Any]:
     """The Honeypot Config tab's module editor — a fresh `cat` of
     `opencanary.conf` on every load, see `app.ssh.opencanary_config`'s
     module docstring for why this is never cached in Honeypot Shelf's own DB.
 
-    `with_ssh_port` adds `ssh_port`, the port this connection arrived at on
-    the honeypot itself: behind a port forward, `Honeypot.port` is another."""
+    `ssh_port` in the answer is the port this connection arrived at on the
+    honeypot itself: behind a port forward, `Honeypot.port` is another."""
     async with db_session.AsyncSessionLocal() as session:
         app_settings = await get_or_create_app_settings(session)
         honeypot = await session.get(Honeypot, uuid.UUID(honeypot_id))
@@ -635,14 +649,7 @@ async def _read_honeypot_opencanary_config(
                     check=False,
                     timeout=app_settings.ssh_connect_timeout,
                 )
-                arrived_at = ""
-                if with_ssh_port:
-                    reply = await conn.run(
-                        'echo "${SSH_CONNECTION##* }"',
-                        check=False,
-                        timeout=app_settings.ssh_connect_timeout,
-                    )
-                    arrived_at = str(reply.stdout or "").strip()
+                arrived_at = await _port_arrived_at(conn, app_settings.ssh_connect_timeout)
         except (SSHConnectionError, OSError) as exc:
             logger.warning(
                 "read_honeypot_opencanary_config failed for %s: %s", honeypot.name, exc
@@ -663,8 +670,8 @@ async def _read_honeypot_opencanary_config(
             return {"ok": False, "error": f"opencanary.conf isn't valid JSON: {exc}"}
 
         answer: dict[str, Any] = {"ok": True, "config": config}
-        if arrived_at.isascii() and arrived_at.isdigit():
-            answer["ssh_port"] = int(arrived_at)
+        if arrived_at is not None:
+            answer["ssh_port"] = arrived_at
         return answer
 
 
@@ -691,14 +698,17 @@ async def _write_honeypot_opencanary_config(
             return {"ok": False, "error": "No pinned host key fingerprint yet."}
 
         secret = await resolve_honeypot_credential(honeypot, session)
-        command = opencanary_build_write_command(config)
+        config = opencanary_settle(config)
 
         try:
             async with await open_connection(
                 honeypot, secret, app_settings.ssh_connect_timeout
             ) as conn:
+                arrived_at = await _port_arrived_at(conn, app_settings.ssh_connect_timeout)
+                if errors := opencanary_problems(config, managed_over=arrived_at):
+                    return {"ok": False, "error": errors[0], "invalid": True}
                 result = await conn.run(
-                    command,
+                    opencanary_build_write_command(config),
                     check=False,
                     timeout=app_settings.ssh_connect_timeout + _SSH_COMMAND_EXTRA_SECONDS,
                     stderr=asyncssh.STDOUT,
@@ -740,6 +750,7 @@ async def _apply_opencanary_template(deployment_id: str) -> bool:
         template = opencanary_templates.TEMPLATES.get(deployment.template)
         honeypot_id = str(deployment.honeypot_id)
         port = honeypot.port if honeypot is not None else 0
+        extras = deployment.extras.split(",") if deployment.extras else []
 
     left_out: list[str] = []
     merged: dict[str, Any] = {}
@@ -747,10 +758,13 @@ async def _apply_opencanary_template(deployment_id: str) -> bool:
         result: dict[str, Any] = {"ok": False, "error": "Unknown template."}
     else:
         try:
-            result = await _read_honeypot_opencanary_config(honeypot_id, with_ssh_port=True)
+            result = await _read_honeypot_opencanary_config(honeypot_id)
             if result["ok"]:
                 merged, left_out = opencanary_templates.merge(
-                    result["config"], template, taken_ports={port, result.get("ssh_port", port)}
+                    result["config"],
+                    template,
+                    taken_ports={port, result.get("ssh_port", port)},
+                    extras=extras,
                 )
                 result = await _write_honeypot_opencanary_config(honeypot_id, merged)
         except Exception:
@@ -3523,12 +3537,7 @@ async def _purge_old_honeypot_update_runs() -> None:
     recorded when the update was originally triggered is a separate table
     with its own (also configurable) retention and is unaffected."""
     async with db_session.AsyncSessionLocal() as session:
-        await session.execute(
-            delete(OpenCanaryDeployment).where(
-                OpenCanaryDeployment.created_at
-                < datetime.now(UTC) - timedelta(days=opencanary_templates.KEEP_DAYS)
-            )
-        )
+        await session.execute(opencanary_templates.purge_statement())
         await session.commit()
         app_settings = await get_or_create_app_settings(session)
         retention_days = app_settings.honeypot_update_run_retention_days

@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% from "partials/_tabnav.html" import render as render_tabnav %}
+{% from "opencanary_templates/_skins.html" import skin_picker %}
 
 {% block title %}{{ t(request, 'honeypots.config.title') }} — {{ honeypot.name }} — Honeypot Shelf{% endblock %}
 
@@ -91,16 +92,61 @@
       <h2>{{ t(request, 'honeypots.config.opencanary_heading') }}</h2>
       <p class="hint">
         {{ t(request, 'honeypots.config.opencanary_hint') }}
-        <a href="/opencanary-templates?honeypot={{ honeypot.id }}">{{ t(request, 'canary_templates.use_link') }}</a>
       </p>
 
       {% if saved %}
         <div class="alert alert-ok"><p>{{ t(request, 'honeypots.config.saved') }}</p></div>
       {% endif %}
+      {% if unsaved %}
+        <div class="alert alert-warn"><p>{{ t(request, 'honeypots.config.unsaved_' ~ unsaved) }}</p></div>
+      {% elif prefilled %}
+        <div class="alert alert-warn">
+          <p>{{ t(request, 'honeypots.config.prefilled', template=t(request, 'canary_templates.name.' ~ prefilled.key)) }}</p>
+          {% for key in left_out %}<p>{{ t(request, 'canary_templates.left_out', service=t(request, 'honeypots.config.module.' ~ key)) }}</p>{% endfor %}
+          <p><a href="/honeypots/{{ honeypot.id }}/config">{{ t(request, 'honeypots.config.prefilled_discard') }}</a></p>
+        </div>
+      {% endif %}
+
+      <form method="get" action="/honeypots/{{ honeypot.id }}/config" class="template-start">
+        <label for="start-template">{{ t(request, 'honeypots.config.start_from') }}</label>
+        <select id="start-template" name="template" required>
+          <option value="">{{ t(request, 'honeypots.config.start_choose') }}</option>
+          {% for template in opencanary_templates %}
+            <option value="{{ template.key }}" {% if prefilled and prefilled.key == template.key %}selected{% endif %}>{{ t(request, 'canary_templates.name.' ~ template.key) }}</option>
+          {% endfor %}
+        </select>
+        <button type="submit" class="button button-secondary">{{ t(request, 'honeypots.config.start_fill') }}</button>
+        <a href="/opencanary-templates?honeypot={{ honeypot.id }}">{{ t(request, 'canary_templates.use_link') }}</a>
+      </form>
+      <p class="hint">{{ t(request, 'honeypots.config.start_hint') }}</p>
+
+      {% if based_on %}
+        <div class="based-on">
+          <p>
+            {{ t(request, 'honeypots.config.based_on', template=t(request, 'canary_templates.name.' ~ based_on.template.key), when=based_on.deployment.created_at | local_time('%Y-%m-%d %H:%M')) }}
+            {% if not based_on.changes %}{{ t(request, 'honeypots.config.based_on_same') }}{% endif %}
+          </p>
+          {% if based_on.changes %}
+            <ul>
+              {% for module_key, label_key, before, after in based_on.changes %}
+                <li>
+                  <strong>{{ t(request, 'honeypots.config.module.' ~ module_key) }}</strong>:
+                  {% if after is sameas true or after is sameas false %}
+                    {% if label_key == 'honeypots.config.field.enabled' %}{{ t(request, 'honeypots.config.change_added' if after else 'honeypots.config.change_removed') }}{% else %}{{ t(request, label_key) }}{% endif %}
+                  {% else %}
+                    {{ t(request, 'honeypots.config.change_value', field=t(request, label_key), before=before if before not in (none, '') else '—', after=after if after not in (none, '') else '—') }}
+                  {% endif %}
+                </li>
+              {% endfor %}
+            </ul>
+          {% endif %}
+        </div>
+      {% endif %}
 
       <form method="post" action="/honeypots/{{ honeypot.id }}/config/modules" class="form form-wide"
             autocomplete="off">
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        {% if prefilled %}<input type="hidden" name="template" value="{{ prefilled.key }}">{% endif %}
 
         {% for module in opencanary_modules %}
           {% set enabled = module_enabled(opencanary_config, module) %}
@@ -123,9 +169,18 @@
                   {{ t(request, 'honeypots.config.field.enabled') }}
                 </label>
               {% endif %}
+              {% set choices = skin_choices(opencanary_config, module.key, module.prefix) %}
+              {% if choices and module.key not in ('http', 'https') %}
+                <label for="skin-{{ module.key }}">{{ t(request, 'honeypots.config.field.skin') }}</label>
+                {{ skin_picker(request, 'skin-' ~ module.key, '', choices, t(request, 'canary_skins.custom')) }}
+              {% endif %}
               {% for f in module.fields %}
                 {% set value = field_value(opencanary_config, f) %}
-                {% if f.type == 'bool' %}
+                {% if f.is_page %}
+                  <label for="field-{{ f.key }}">{{ t(request, f.label_key) }}</label>
+                  {{ skin_picker(request, 'field-' ~ f.key, f.key, choices, value) }}
+                  {% if web_skin_overridden %}<p class="hint">{{ t(request, 'canary_skins.overridden') }}</p>{% endif %}
+                {% elif f.type == 'bool' %}
                   <label>
                     <input type="checkbox" name="{{ f.key }}" {% if value %}checked{% endif %}>
                     {{ t(request, f.label_key) }}
@@ -148,5 +203,6 @@
         <button type="submit" class="button">{{ t(request, 'honeypots.config.save_modules') }}</button>
       </form>
     </section>
+    <script src="{{ static_url('js/skin-picker.js') }}" defer></script>
   {% endif %}
 {% endblock %}

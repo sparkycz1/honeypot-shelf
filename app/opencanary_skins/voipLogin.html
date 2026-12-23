@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html>
+<head>
+<title>IP Phone System - Administration</title>
+<meta charset="utf-8">
+<style>
+body { background: #eef3ea; font-family: Helvetica, Arial, sans-serif; margin: 0; color: #394a33; }
+.strip { height: 8px; background: #5f9e3f; }
+.logo { text-align: center; font-size: 26px; padding: 52px 0 8px; }
+.logo span { color: #5f9e3f; }
+.host { text-align: center; font-size: 12px; color: #8a9784; margin-bottom: 26px; }
+.panel { width: 340px; margin: 0 auto; background: #fff; border: 1px solid #cddbc6; padding: 22px; border-radius: 8px; }
+.panel dl { margin: 0; }
+.panel dt { font-size: 12px; margin-bottom: 4px; }
+.panel dd { margin: 0 0 14px; }
+.panel dd input { width: 100%; box-sizing: border-box; border: 1px solid #b8c9b0; border-radius: 3px; padding: 8px; }
+.panel .submit { background: #5f9e3f; color: #fff; border: 0; border-radius: 3px; padding: 9px 26px; }
+.alert { color: #a33; font-size: 13px; margin: 0 0 12px; }
+</style>
+</head>
+<body>
+<div class="strip"></div>
+<div class="logo">IP <span>Phone System</span></div>
+<div class="host">Extensions, trunks, voicemail and call recording</div>
+<div class="panel">
+<!--STARTERR--><p class="alert">Invalid administrator name or password</p><!--ENDERR-->
+<form method="post">
+<dl>
+<dt>Administrator</dt><dd><input type="text" name="username"></dd>
+<dt>Password</dt><dd><input type="password" name="password"></dd>
+</dl>
+<button class="submit" type="submit">Continue</button>
+</form>
+</div>
+</body>
+</html>

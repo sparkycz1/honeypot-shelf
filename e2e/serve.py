@@ -62,6 +62,7 @@ from app.db.models.user import AuthProvider, User
 from app.db.session import get_db
 from app.main import app
 from app.services import terminal_recording
+from app.services.opencanary_templates import TEMPLATES, merge
 from tests.conftest import FakeAsyncResult, FakeRedis
 
 DEFAULT_PORT = 8766
@@ -74,11 +75,24 @@ engine = create_async_engine(
 factory = async_sessionmaker(engine, expire_on_commit=False)
 
 
+# What a task answers instead of the honeypot, `{"ok": True}` for the rest.
+_CONFIG: dict[str, Any] = {
+    "device.node_id": "acme-honey1",
+    **merge(
+        {"ssh.port": 2222, "portscan.enabled": True}, TEMPLATES["nas"], taken_ports={22}
+    )[0],
+}
+_ANSWERS: dict[str, dict[str, Any]] = {
+    "app.tasks.jobs.read_honeypot_opencanary_config": {"ok": True, "config": _CONFIG},
+    "app.tasks.jobs.check_honeypot_readonly_status": {"ok": True, "state": "disabled"},
+}
+
+
 def _fake_apply_async(
     self: Task, args: Any = None, kwargs: Any = None, **options: Any
 ) -> FakeAsyncResult:
     """No worker here: a task a route waits for "succeeds" at once."""
-    return FakeAsyncResult(self.name, {"ok": True})
+    return FakeAsyncResult(self.name, _ANSWERS.get(self.name, {"ok": True}))
 
 
 async def seed() -> str:

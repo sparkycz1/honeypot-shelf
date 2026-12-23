@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta content="width=device-width, initial-scale=1" name="viewport">
+<title>Sign in - Source Code</title>
+<style>
+:root { --fg: #28272d; --line: #bfbfc3; }
+body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Noto Sans", Ubuntu, sans-serif; color: var(--fg); background: #fbfafd; font-size: 14px; }
+nav { border-bottom: 1px solid #dcdcde; padding: 14px 28px; background: #fff; font-weight: 600; }
+nav em { font-style: normal; font-weight: 400; color: #737278; margin-left: 20px; }
+main { max-width: 400px; margin: 56px auto 0; padding: 0 16px; }
+main h1 { text-align: center; font-size: 22px; margin-bottom: 26px; }
+.field { margin-bottom: 16px; }
+.field label { font-weight: 600; display: block; margin-bottom: 6px; }
+.field input { width: 100%; height: 34px; box-sizing: border-box; border: 1px solid var(--line); border-radius: 4px; padding: 0 10px; font-size: 14px; }
+.btn { width: 100%; height: 34px; border: 0; border-radius: 4px; background: #5943b6; color: #fff; font-weight: 600; }
+.flash { background: #fcf1ef; border-left: 3px solid #dd2b0e; padding: 10px 14px; margin-bottom: 18px; }
+.links { margin-top: 26px; text-align: center; color: #737278; }
+</style>
+</head>
+<body>
+<nav>Source Code <em>Explore</em> <em>Help</em></nav>
+<main>
+<h1>Self-managed repositories</h1>
+<!--STARTERR--><div class="flash">Invalid login or password.</div><!--ENDERR-->
+<form method="post" accept-charset="UTF-8">
+<div class="field"><label for="user_login">Username or primary email</label><input id="user_login" name="username" type="text" autocomplete="username"></div>
+<div class="field"><label for="user_password">Password</label><input id="user_password" name="password" type="password" autocomplete="current-password"></div>
+<button class="btn" type="submit">Sign in</button>
+</form>
+<p class="links">New accounts are created by an administrator.</p>
+</main>
+</body>
+</html>

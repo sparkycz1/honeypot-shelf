@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wireless Router - Login</title>
+<style>
+* { box-sizing: border-box; }
+body { margin: 0; font: 14px Arial, Helvetica, sans-serif; background: #e9eef2; color: #333; }
+.top { background: #0c7c8f; color: #fff; padding: 14px 28px; display: flex; justify-content: space-between; }
+.top b { font-size: 19px; }
+.top span { font-size: 12px; line-height: 22px; opacity: .85; }
+.box { width: 360px; max-width: 94%; margin: 90px auto 0; background: #fff; border-radius: 4px; box-shadow: 0 1px 6px rgba(0,0,0,.25); }
+.box h1 { margin: 0; padding: 16px 24px; font-size: 16px; font-weight: normal; border-bottom: 3px solid #0c7c8f; }
+.box form { padding: 20px 24px 26px; }
+.row { margin-bottom: 14px; }
+.row label { display: block; margin-bottom: 5px; color: #666; font-size: 12px; }
+.row input { width: 100%; height: 34px; border: 1px solid #b9c4cb; padding: 0 9px; font-size: 14px; }
+.go { width: 100%; height: 38px; border: 0; background: #0c7c8f; color: #fff; font-size: 15px; cursor: pointer; }
+.bad { margin: 0 0 14px; padding: 8px 10px; background: #fdeaea; color: #b3261e; font-size: 13px; }
+.info { width: 360px; max-width: 94%; margin: 16px auto; font-size: 12px; color: #788; text-align: center; }
+</style>
+</head>
+<body>
+<div class="top"><b>Wireless Router</b><span>AX3000 Dual-Band Gigabit</span></div>
+<div class="box">
+<h1>Router administration</h1>
+<form method="post" autocomplete="off">
+<!--STARTERR--><p class="bad">The user name or password is incorrect.</p><!--ENDERR-->
+<div class="row"><label for="u">User name</label><input id="u" name="username" type="text" maxlength="64"></div>
+<div class="row"><label for="p">Password</label><input id="p" name="password" type="password" maxlength="64"></div>
+<button class="go" type="submit">Log in</button>
+</form>
+</div>
+<p class="info">Firmware version 3.0.4.386 &nbsp;|&nbsp; Hardware version A1</p>
+</body>
+</html>

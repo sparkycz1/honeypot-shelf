@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Webmail :: Welcome to Webmail</title>
+<meta name="viewport" content="width=device-width">
+<style>
+body { margin: 0; min-height: 100vh; background: #f1f3f4; font: 15px/1.4 "Lucida Grande", "Helvetica Neue", Arial, sans-serif; color: #2c363a; }
+#layout { display: table; width: 100%; height: 100vh; }
+#content { display: table-cell; vertical-align: middle; text-align: center; }
+.envelope { display: inline-block; position: relative; width: 84px; height: 56px; background: #37beff; border-radius: 6px; overflow: hidden; }
+.envelope:before { content: ""; position: absolute; left: 12px; top: -42px; width: 60px; height: 60px; background: #7fd6ff; transform: rotate(45deg); }
+#login-form { width: 300px; margin: 26px auto 0; }
+#login-form input { width: 100%; box-sizing: border-box; padding: 10px 12px; border: 1px solid #ced4da; border-radius: 4px; font-size: 15px; margin-bottom: 10px; }
+#login-form button { width: 100%; padding: 10px; border: 0; border-radius: 4px; background: #37beff; color: #fff; font-weight: bold; font-size: 15px; }
+.warning { margin: 0 auto 12px; padding: 9px; border-radius: 4px; background: #ffe3a8; font-size: 14px; }
+#login-footer { margin-top: 22px; font-size: 13px; color: #8b9fa7; }
+</style>
+</head>
+<body>
+<div id="layout"><div id="content">
+<div class="envelope"></div>
+<form id="login-form" method="post">
+<!--STARTERR--><div class="warning">Login failed.</div><!--ENDERR-->
+<input name="username" type="text" placeholder="Username" autocapitalize="off" required>
+<input name="password" type="password" placeholder="Password" required>
+<button type="submit">LOGIN</button>
+</form>
+<div id="login-footer">Webmail</div>
+</div></div>
+</body>
+</html>

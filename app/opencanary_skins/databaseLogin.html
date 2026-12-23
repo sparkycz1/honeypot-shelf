@@ -1,0 +1,35 @@
+<!DOCTYPE HTML>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="robots" content="noindex,nofollow">
+<title>Database Administration</title>
+<style>
+body.login { font: 82%/1.4 sans-serif; background: #f3f3f3; color: #444; margin: 60px 0 0; }
+.container { width: 330px; margin: 0 auto; }
+.container > h1 { text-align: center; font-size: 170%; font-weight: normal; color: #235a81; }
+fieldset { background: #eee; border: 1px solid #aaa; border-radius: 4px; padding: 14px 16px; margin: 0 0 12px; }
+legend { background: #fff; border: 1px solid #aaa; border-radius: 2px; padding: 4px 9px; font-weight: bold; }
+.item { overflow: hidden; margin: 8px 0; }
+.item label { float: left; width: 105px; padding-top: 5px; }
+.item input, .item select { width: 185px; padding: 4px; border: 1px solid #aaa; border-radius: 2px; box-sizing: border-box; }
+.tblFooters { text-align: right; background: #d3dce3; padding: 8px 12px; border-radius: 4px; }
+.err { border: 1px solid #f00; background: #ffeceb; border-radius: 4px; padding: 8px 10px; margin-bottom: 12px; }
+</style>
+</head>
+<body class="login">
+<div class="container">
+<h1>Database Administration</h1>
+<!--STARTERR--><div class="err"><code>#1045 - Access denied for user (using password: YES)</code></div><!--ENDERR-->
+<form method="post" name="login_form">
+<fieldset>
+<legend>Log in</legend>
+<div class="item"><label for="u">Username:</label><input type="text" name="username" id="u" size="24"></div>
+<div class="item"><label for="w">Password:</label><input type="password" name="password" id="w" size="24"></div>
+<div class="item"><label for="s">Server Choice:</label><select name="server" id="s"><option value="1">localhost</option><option value="2">db-backup</option></select></div>
+</fieldset>
+<div class="tblFooters"><input value="Go" type="submit"></div>
+</form>
+</div>
+</body>
+</html>

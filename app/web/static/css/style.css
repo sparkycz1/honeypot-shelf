@@ -688,6 +688,82 @@ img.brand-mark-lg { object-fit: contain; }
   padding-top: var(--space-2);
 }
 
+/* --- OpenCanary templates and skins --- */
+
+/* These set `display`, which would win over the attribute. */
+.skin-picker [hidden] { display: none; }
+
+.template-start {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+
+.based-on {
+  border-left: 3px solid var(--color-border);
+  padding-left: var(--space-3);
+  margin: var(--space-3) 0;
+}
+
+.based-on ul { margin: var(--space-1) 0 0; padding-left: var(--space-4); }
+.based-on li, .skin-text { overflow-wrap: anywhere; }
+
+.skin-picker {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.form .skin-picker select { flex: 1 1 16rem; width: auto; min-width: 0; }
+
+.badge-plain { background: var(--color-surface-raised); }
+
+.template-services .badge-plain { background: var(--color-surface); }
+
+.badge-shelf {
+  background: color-mix(in srgb, var(--color-accent) 12%, transparent);
+  color: var(--color-accent);
+}
+
+.template-cards, .skin-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 19rem), 1fr));
+  gap: var(--space-3);
+  margin-bottom: var(--space-3);
+}
+
+.template-card, .skin-card {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  padding: var(--space-3);
+  min-width: 0;
+}
+
+.template-card:has(input:checked) { border-color: var(--color-accent); }
+.template-card p, .skin-card p { margin: var(--space-2) 0 0; font-size: 0.9rem; }
+.template-card summary { cursor: pointer; margin-top: var(--space-2); font-size: 0.9rem; }
+.template-card .badge { margin-bottom: var(--space-1); }
+
+.template-services { margin: var(--space-2) 0 0; font-size: 0.88rem; }
+.template-services dt { font-weight: 600; }
+.template-services dd { margin: 0 0 var(--space-2); overflow-wrap: anywhere; }
+
+.skin-card img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+}
+
+.skin-card h3 { margin: var(--space-2) 0 0; font-size: 1rem; }
+
+.steps { margin: 0; padding-left: var(--space-4); }
+.steps li { margin-bottom: var(--space-1); }
+
 /* --- Logs tab: mode switcher + browse picker --- */
 
 .log-mode-nav {
@@ -1275,6 +1351,7 @@ img.brand-mark-lg { object-fit: contain; }
    `.form` too, as it does here). */
 .form input:not([type="checkbox"]):not([type="radio"]):not(.inline-text-input),
 .form select:not(.inline-select),
+.template-start select,
 .form textarea {
   display: block;
   width: 100%;
@@ -1302,6 +1379,8 @@ img.brand-mark-lg { object-fit: contain; }
 .form input:disabled, .form select:disabled, .form textarea:disabled { opacity: 0.6; }
 
 .form button, .form .button { margin-top: var(--space-4); align-self: flex-start; }
+
+.template-start select { width: auto; min-width: 0; max-width: 100%; }
 
 /* `.page-header-actions` (e.g. the honeypot list's "With selected" bulk-
    action bar) is a horizontal row, not a stacked form field — but it can

@@ -1,0 +1,48 @@
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html xmlns="http://www.w3.org/1999/xhtml">
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8" />
+<title>LaserPrinter M507 - Embedded Web Server</title>
+<style type="text/css">
+body { font: 12px Verdana, sans-serif; margin: 0; background: #fff; color: #222; }
+.bar { background: #004b87; color: #fff; padding: 12px 18px; font-size: 16px; }
+.bar small { display: block; font-size: 11px; color: #bcd3e6; padding-top: 3px; }
+.tabs { background: #dfe6ec; padding: 0 12px; border-bottom: 1px solid #a9b8c4; }
+.tabs span { display: inline-block; padding: 8px 14px; }
+.tabs span.on { background: #fff; font-weight: bold; }
+table.main { width: 100%; border-spacing: 18px; }
+td.st { width: 46%; vertical-align: top; }
+h3 { font-size: 13px; border-bottom: 1px solid #ccc; padding-bottom: 5px; margin: 0 0 10px; }
+.sup { width: 200px; height: 13px; border: 1px solid #777; margin: 3px 0 10px; }
+.sup div { height: 13px; background: #222; width: 62%; }
+.sup.m div { width: 88%; background: #4a90c2; }
+.ready { color: #2a7d2e; font-weight: bold; }
+.msg { color: #b00000; font-weight: bold; margin-bottom: 8px; }
+.ln { margin-bottom: 9px; }
+.ln label { display: inline-block; width: 90px; }
+</style>
+</head>
+<body>
+<div class="bar">LaserPrinter M507<small>NPI4F21C8 &nbsp; Embedded Web Server</small></div>
+<div class="tabs"><span class="on">Information</span><span>Print</span><span>Settings</span><span>Networking</span></div>
+<table class="main"><tr>
+<td class="st">
+<h3>Device Status</h3>
+<p class="ready">Ready</p>
+<div>Black Cartridge &nbsp; 62%</div><div class="sup"><div></div></div>
+<div>Maintenance Kit &nbsp; 88%</div><div class="sup m"><div></div></div>
+<div>Tray 1: Empty<br />Tray 2: A4, Plain</div>
+</td>
+<td class="st">
+<h3>Administrator sign in</h3>
+<!--STARTERR--><div class="msg">Invalid user name or password.</div><!--ENDERR-->
+<form method="post" action="">
+<div class="ln"><label>User name:</label><input type="text" name="username" size="22" /></div>
+<div class="ln"><label>Password:</label><input type="password" name="password" size="22" /></div>
+<input type="submit" value="Sign In" />
+</form>
+<p>Sign in to change settings, address book and security options.</p>
+</td>
+</tr></table>
+</body>
+</html>

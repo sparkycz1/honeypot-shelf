@@ -86,6 +86,9 @@ def test_field_value_falls_back_to_default_when_missing():
         if f.key == "mysql.port"
     )
     assert field_value({}, mysql_port) == 3306
+    # An empty box: "[]" would come back from the form as an address.
+    ignored = next(f for m in OPENCANARY_MODULES for f in m.fields if f.key == "ip.ignorelist")
+    assert field_value({}, ignored) == ""
 
 
 def test_apply_form_to_config_preserves_unmanaged_keys():

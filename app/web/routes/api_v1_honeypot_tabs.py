@@ -33,8 +33,14 @@ from app.db.models.user import User
 from app.db.session import get_db
 from app.services import mac_vendors, monitoring_history
 from app.services.honeypot_tags import sync_module_tags
+from app.services.opencanary_templates import TEMPLATES, merge, record_applied
 from app.ssh.mac_address import InvalidMacAddressError, normalize_mac
-from app.ssh.opencanary_config import OPENCANARY_MODULES, ConfigField
+from app.ssh.opencanary_config import (
+    OPENCANARY_MODULES,
+    ConfigField,
+    apply_settings,
+    field_value,
+)
 from app.tasks import jobs as tasks
 from app.web.routes.api_v1 import _get_honeypot_or_404, _get_writable_honeypot_or_404
 from app.web.routes.honeypots_common import _build_monitoring_context
@@ -177,8 +183,10 @@ def _settings_of(config: dict[str, Any]) -> list[dict[str, Any]]:
             kind, value = "bool", bool(value)
         else:
             kind = field_def.type
-            if value is None:
-                value = [] if kind == "list" else field_def.default
+            if kind != "list":
+                value = field_value(config, field_def)
+            elif value is None:
+                value = []
         out.append({"key": key, "module": module_key, "type": kind, "value": value})
     return out
 
@@ -229,7 +237,7 @@ async def honeypot_config_api(
     readonly_error: str | None = None
     if honeypot.supports_readonly_root:
         readonly_state, readonly_error = await _load_readonly_state(honeypot, app_settings)
-    config, config_error = await _load_opencanary_config(honeypot, app_settings)
+    config, _ports, config_error = await _load_opencanary_config(honeypot, app_settings)
     if config is None:
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
@@ -244,8 +252,13 @@ async def honeypot_config_api(
 
 
 class OpenCanarySettings(BaseModel):
+    template: str | None = Field(
+        default=None,
+        description="Start from this OpenCanary template (`GET /opencanary-templates`);"
+        " `settings` go on top of it.",
+    )
     settings: dict[str, Any] = Field(
-        min_length=1,
+        default_factory=dict,
         description='Dotted keys to change, e.g. {"ftp.enabled": true, "ftp.port": 2121}.',
     )
 
@@ -259,17 +272,30 @@ async def save_honeypot_opencanary_api(
     user: User = Depends(get_api_token_user),
 ) -> dict[str, Any]:
     """Changes only the settings sent, keeps everything else in
-    `opencanary.conf`, writes it back and restarts OpenCanary. The
+    `opencanary.conf`, writes it back and restarts OpenCanary. Settings it
+    could not run with (two services on one port, a decoy on the port the
+    honeypot is managed over) are refused with 422. The
     honeypot's module tags follow the enabled modules, like on the web."""
     honeypot = await _get_writable_honeypot_or_404(honeypot_id, db, user)
     if not honeypot.host_key_fingerprint:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=_NO_FINGERPRINT)
     changes = _validated(payload.settings)
+    template = TEMPLATES.get(payload.template) if payload.template is not None else None
+    if payload.template is not None and template is None:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Unknown template.")
+    if template is None and not changes:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Send a template, settings or both."
+        )
     app_settings = await get_or_create_app_settings(db)
-    current, error = await _load_opencanary_config(honeypot, app_settings)
+    current, taken_ports, error = await _load_opencanary_config(honeypot, app_settings)
     updated: dict[str, Any] | None = None
+    left_out: list[str] = []
+    refused = False
     if current is not None:
-        updated = {**current, **changes}
+        if template is not None:
+            current, left_out = merge(current, template, taken_ports=taken_ports)
+        updated = apply_settings(current, changes)
         try:
             result = await asyncio.to_thread(
                 tasks.write_honeypot_opencanary_config.delay(str(honeypot.id), updated).get,
@@ -277,6 +303,7 @@ async def save_honeypot_opencanary_api(
             )
             if not (isinstance(result, dict) and result.get("ok")):
                 error = str((result or {}).get("error") or "Unknown error.")
+                refused = bool((result or {}).get("invalid"))
         except CeleryTimeoutError:
             error = "Applying the config did not finish in time."
         except Exception:
@@ -284,6 +311,8 @@ async def save_honeypot_opencanary_api(
             error = JOB_FAILED_MESSAGE
         if error is None:
             await sync_module_tags(db, honeypot, updated)
+            if template is not None:
+                await record_applied(db, honeypot, user, template, left_out)
     await log_event(
         db,
         request=request,
@@ -293,11 +322,18 @@ async def save_honeypot_opencanary_api(
         target_type="honeypot",
         target_id=honeypot.id,
         target_label=honeypot.name,
-        details={"keys": sorted(changes), **({"error": error} if error else {})},
+        details={
+            "keys": sorted(changes),
+            **({"template": template.key} if template else {}),
+            **({"error": error} if error else {}),
+        },
     )
     if error is not None or updated is None:
         raise HTTPException(
-            status_code=status.HTTP_502_BAD_GATEWAY, detail=error or "Unknown error."
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT
+            if refused
+            else status.HTTP_502_BAD_GATEWAY,
+            detail=error or "Unknown error.",
         )
     return {"opencanary": _settings_of(updated)}
 

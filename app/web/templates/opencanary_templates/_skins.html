@@ -1,0 +1,42 @@
+{# What a service looks like (`app.ssh.opencanary_skins`). #}
+{% macro source_badge(request, source) %}<span class="badge {{ 'badge-shelf' if source == 'honeypotshelf' else 'badge-plain' }}">{{ t(request, 'canary_skins.source.' ~ source) }}</span>{% endmacro %}
+
+{% macro skin_title(request, skin) %}{{ skin.label or t(request, 'canary_skins.name.' ~ skin.key) }}{% endmacro %}
+
+{# A TCP port is known by what stands on it, not by its number in the list. #}
+{% macro service_title(request, template, key) %}{% set skin = template.skin_of(key) if key.startswith('tcpbanner') %}{{ skin.label if skin else t(request, 'honeypots.config.module.' ~ key) }}{% endmacro %}
+
+{# `name`: the setting the list itself is (a web page), or "" when it only
+   fills in the fields below it (static/js/skin-picker.js). `other`: what
+   stands there when nothing offered is chosen. #}
+{% macro skin_picker(request, id, name, choices, other) %}
+  {% set chosen = choices | selectattr('chosen') | first %}
+  <span class="skin-picker">
+    <select id="{{ id }}" {% if name %}name="{{ name }}"{% endif %} data-skin-picker>
+      {% if not chosen or not name %}<option value="{{ other if name else '' }}">{{ other or '—' }}</option>{% endif %}
+      {% for source in ('opencanary', 'honeypotshelf') %}
+        {% set group = choices | selectattr('skin.source', 'equalto', source) | list %}
+        {% if group %}
+        <optgroup label="{{ t(request, 'canary_skins.source.' ~ source) }}">
+          {% for choice in group %}
+            <option value="{{ choice.skin.key }}" data-source="{{ t(request, 'canary_skins.source.' ~ source) }}" {% if source == 'honeypotshelf' %}data-ours{% endif %}
+                    data-settings="{{ choice.settings | tojson | forceescape }}"
+                    {% if choice.skin.has_files %}data-preview="/opencanary-templates/skins/{{ choice.skin.key }}/preview"{% endif %}
+                    {% if choice.chosen %}selected{% endif %}>{{ skin_title(request, choice.skin) }}</option>
+          {% endfor %}
+        </optgroup>
+        {% endif %}
+      {% endfor %}
+    </select>
+    <span class="badge {{ 'badge-shelf' if chosen and chosen.skin.source == 'honeypotshelf' else 'badge-plain' }}" data-skin-source {% if not chosen %}hidden{% endif %}>{% if chosen %}{{ t(request, 'canary_skins.source.' ~ chosen.skin.source) }}{% endif %}</span>
+    <a data-skin-preview target="_blank" rel="noopener" {% if chosen and chosen.skin.has_files %}href="/opencanary-templates/skins/{{ chosen.skin.key }}/preview"{% else %}hidden{% endif %}>{{ t(request, 'canary_skins.preview') }}</a>
+  </span>
+{% endmacro %}
+
+{% macro tabs(request, active) %}
+  {% from "partials/_tabnav.html" import render as render_tabnav %}
+  {{ render_tabnav([
+    ('templates', t(request, 'canary_templates.tab'), '/opencanary-templates'),
+    ('skins', t(request, 'canary_skins.tab'), '/opencanary-templates/skins'),
+  ], active) }}
+{% endmacro %}
