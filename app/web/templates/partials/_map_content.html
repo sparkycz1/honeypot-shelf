@@ -17,17 +17,19 @@
   <section class="panel">
     <div class="world-map-viewport" data-map-viewport>
       <svg viewBox="0 0 {{ map_width }} {{ map_height }}" width="100%"
-           role="img" aria-label="{{ t(request, 'map.svg_aria') }}" class="world-map"
+           role="group" aria-label="{{ t(request, 'map.svg_aria') }}" class="world-map"
            data-map-svg data-base-viewbox="0 0 {{ map_width }} {{ map_height }}">
         <rect x="0" y="0" width="{{ map_width }}" height="{{ map_height }}" class="world-map-ocean"></rect>
         <path d="{{ world_land_path }}" class="world-map-land"></path>
         <rect x="0.5" y="0.5" width="{{ map_width - 1 }}" height="{{ map_height - 1 }}"
               class="world-map-border"></rect>
         {% for dot in dots %}
+          <a href="{{ dot.href }}" aria-label="{{ dot.label }}">
           <circle cx="{{ dot.x | round(1) }}" cy="{{ dot.y | round(1) }}" r="{{ dot.radius | round(1) }}"
                   data-base-r="{{ dot.radius | round(2) }}" class="world-map-dot">
             <title>{{ dot.label }}</title>
           </circle>
+          </a>
         {% endfor %}
       </svg>
       <div class="world-map-controls">
@@ -61,7 +63,7 @@
       <tbody>
         {% for country in top_countries %}
           <tr>
-            <td>{{ country.flag }} {{ country.name }}</td>
+            <td><a href="{{ country.href }}">{{ country.flag }} {{ country.name }}</a></td>
             <td>{{ country.count }}</td>
           </tr>
         {% endfor %}

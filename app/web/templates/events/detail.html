@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "partials/_event_badge.html" import event_badge %}
 
 {% block title %}{{ label }} — {{ t(request, "nav.events") }} — Honeypot Shelf{% endblock %}
 
@@ -16,7 +17,7 @@
       <dd><a href="/honeypots/{{ event.honeypot_id }}/status">{{ event.honeypot.name }}</a></dd>
       <dt>{{ t(request, "events.column.type") }}</dt>
       <dd>
-        <span class="badge">{{ label }}</span> <code>{{ event.event_type }}</code>
+        {{ event_badge(request, label, severity) }} <code>{{ event.event_type }}</code>
         {% if event.ignored %}<span class="badge badge-warn">{{ t(request, "events.ignored.badge") }}</span>{% endif %}
         · <a href="/events?event_type={{ event.event_type | urlencode }}">{{ t(request, "events.detail.same_type") }}</a>
       </dd>
@@ -32,6 +33,10 @@
           · <a href="/events/source/{{ event.src_ip | urlencode }}">{{ t(request, "events.detail.same_source") }}</a>
         {% else %}—{% endif %}
       </dd>
+      {% if event.src_asn is not none %}
+        <dt>{{ t(request, "events.filter.provider") }}</dt>
+        <dd><a href="/events/attackers?asn={{ event.src_asn }}">{{ event.src_as_name or '?' }} (AS{{ event.src_asn }})</a></dd>
+      {% endif %}
       <dt>{{ t(request, "events.column.port") }}</dt>
       <dd>{{ event.dst_port if event.dst_port is not none else '—' }}</dd>
       <dt>{{ t(request, "events.detail.received") }}</dt>

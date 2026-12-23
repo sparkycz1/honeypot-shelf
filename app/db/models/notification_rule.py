@@ -78,6 +78,9 @@ MAX_WARRANTY_NOTICE_DAYS = 365
 # A disk is "about to fill" for `notify_on_disk_full` when its forecast
 # (`Honeypot.disk_forecast`) says it has this many days left or fewer.
 HEALTH_DISK_FULL_DAYS = 7
+# Bounds for `NotificationRule.multi_honeypot_count`.
+MIN_MULTI_HONEYPOTS = 2
+MAX_MULTI_HONEYPOTS = 1000
 
 
 class NotificationScope(enum.StrEnum):
@@ -155,6 +158,23 @@ class NotificationRule(Base):
     )
     warranty_notice_days: Mapped[int] = mapped_column(
         Integer, default=60, server_default="60", nullable=False
+    )
+
+    # Unusual attack activity (`app.services.unusual_events`), all off by
+    # default: an attack from inside the network, far more events than on a
+    # normal day, one address on `multi_honeypot_count` of the rule's
+    # honeypots within a day.
+    notify_on_internal_source: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default="false", nullable=False
+    )
+    notify_on_event_spike: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default="false", nullable=False
+    )
+    notify_on_multi_honeypot: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default="false", nullable=False
+    )
+    multi_honeypot_count: Mapped[int] = mapped_column(
+        Integer, default=3, server_default="3", nullable=False
     )
 
     def wants_alert(self, event_type: str) -> bool:

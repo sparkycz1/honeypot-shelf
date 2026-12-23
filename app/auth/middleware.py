@@ -89,7 +89,9 @@ _PUBLIC_PREFIXES = ("/static/", "/api/", "/branding/")
 # operator never signs in from).
 _SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 _NETWORK_EXEMPT_PATHS = frozenset({"/healthz", "/api/inform"})
-_NETWORK_EXEMPT_PREFIXES = ("/static/", "/branding/")
+# `/api/blocklist/`: fetched by customers' firewalls, opened by the token in
+# its address, and shows nothing but blocked addresses.
+_NETWORK_EXEMPT_PREFIXES = ("/static/", "/branding/", "/api/blocklist/")
 
 
 async def _network_allowed(request: Request) -> bool:

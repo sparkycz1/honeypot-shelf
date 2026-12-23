@@ -1,0 +1,99 @@
+{% extends "base.html" %}
+{% from "events/_tabs.html" import event_tabs %}
+
+{% block title %}{{ t(request, "events.blocklist.title") }} — Honeypot Shelf{% endblock %}
+
+{% block content %}
+  <div class="page-header">
+    <h1>{{ t(request, "events.blocklist.title") }}</h1>
+  </div>
+  {{ event_tabs(request, "blocklist") }}
+  <p class="hint">{{ t(request, "events.blocklist.intro") }}</p>
+  <p class="hint">{{ t(request, "events.blocklist.never") }}</p>
+
+  {% if errors %}
+    <div class="alert alert-error">
+      {% for error in errors %}<p>{{ message_text(request, error) }}</p>{% endfor %}
+    </div>
+  {% endif %}
+
+  {% if new_url %}
+    <div class="alert alert-ok" role="status">
+      <p><strong>{{ t(request, "events.blocklist.new_url", company=new_url_company) }}</strong></p>
+      <p><code class="cell-wrap">{{ new_url }}</code></p>
+      <p>{{ t(request, "events.blocklist.new_url_hint") }}</p>
+    </div>
+  {% endif %}
+
+  {% if can_share %}
+    <section class="panel">
+      <h2>{{ t(request, "events.blocklist.sharing_heading") }}</h2>
+      <p class="hint">{{ t(request, "events.blocklist.sharing_hint") }}</p>
+      <form method="post" action="/events/blocklist/sharing" class="form">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <label class="checkbox-row">
+          <input type="checkbox" name="sharing" value="1" {{ 'checked' if sharing else '' }}>
+          {{ t(request, "events.blocklist.sharing") }}
+        </label>
+        <button type="submit" class="button">{{ t(request, "common.save") }}</button>
+      </form>
+    </section>
+  {% elif sharing %}
+    <p class="hint">{{ t(request, "events.blocklist.sharing_on") }}</p>
+  {% endif %}
+
+  {% for item in items %}
+    <section class="panel" id="company-{{ item.company.id }}">
+      <div class="page-header">
+        <h2>{{ item.company.name }}</h2>
+        {% if item.blocklist.enabled %}
+          <span class="badge badge-ok">{{ t(request, "events.blocklist.on") }}</span>
+        {% else %}
+          <span class="badge">{{ t(request, "events.blocklist.off") }}</span>
+        {% endif %}
+      </div>
+      {% if item.blocklist.enabled %}
+        <dl class="detail-list">
+          <dt>{{ t(request, "events.blocklist.now_listed") }}</dt>
+          <dd><a href="/events/blocklist/{{ item.company.id }}">{{ t(request, "events.blocklist.show") }}</a></dd>
+          <dt>{{ t(request, "events.blocklist.last_fetched") }}</dt>
+          <dd>{{ item.blocklist.last_fetched_at | local_time('%Y-%m-%d %H:%M %Z') if item.blocklist.last_fetched_at else t(request, "events.blocklist.never_fetched") }}</dd>
+        </dl>
+      {% endif %}
+      {% if item.writable %}
+        <form method="post" action="/events/blocklist/{{ item.company.id }}" class="form">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <label class="checkbox-row">
+            <input type="checkbox" name="enabled" value="1" {{ 'checked' if item.blocklist.enabled else '' }}>
+            {{ t(request, "events.blocklist.enabled") }}
+          </label>
+          <label for="events-{{ item.company.id }}">{{ t(request, "events.blocklist.min_events") }}</label>
+          <input type="number" id="events-{{ item.company.id }}" name="min_events" class="input-narrow"
+                 min="1" max="10000" required value="{{ item.blocklist.min_events }}">
+          <label for="honeypots-{{ item.company.id }}">{{ t(request, "events.blocklist.min_honeypots") }}</label>
+          <input type="number" id="honeypots-{{ item.company.id }}" name="min_honeypots" class="input-narrow"
+                 min="1" max="1000" required value="{{ item.blocklist.min_honeypots }}">
+          <label for="days-{{ item.company.id }}">{{ t(request, "events.blocklist.window_days") }}</label>
+          <input type="number" id="days-{{ item.company.id }}" name="window_days" class="input-narrow"
+                 min="1" max="90" required value="{{ item.blocklist.window_days }}">
+          <p class="hint">{{ t(request, "events.blocklist.window_hint") }}</p>
+          <label class="checkbox-row">
+            <input type="checkbox" name="include_scans" value="1" {{ 'checked' if item.blocklist.include_scans else '' }}>
+            {{ t(request, "events.blocklist.include_scans") }}
+          </label>
+          <p class="hint">{{ t(request, "events.blocklist.include_scans_hint") }}</p>
+          <button type="submit" class="button">{{ t(request, "common.save") }}</button>
+        </form>
+        {% if item.blocklist.enabled %}
+          <form method="post" action="/events/blocklist/{{ item.company.id }}/token" class="inline-form"
+                {% if item.blocklist.token_hash %}data-confirm="{{ t(request, 'events.blocklist.renew_confirm') }}"{% endif %}>
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <button type="submit" class="button button-secondary">{{ t(request, "events.blocklist.renew") if item.blocklist.token_hash else t(request, "events.blocklist.make_url") }}</button>
+          </form>
+        {% endif %}
+      {% endif %}
+    </section>
+  {% else %}
+    <div class="empty-state"><p>{{ t(request, "events.blocklist.no_company") }}</p></div>
+  {% endfor %}
+{% endblock %}

@@ -64,7 +64,7 @@ def matches(src_ip: str | None, networks: Iterable[Network]) -> bool:
     return any(address.version == network.version and address in network for network in networks)
 
 
-def _as_networks(entries: Iterable[IgnoredSource]) -> list[Network]:
+def as_networks(entries: Iterable[IgnoredSource]) -> list[Network]:
     networks: list[Network] = []
     for entry in entries:
         try:
@@ -84,7 +84,7 @@ async def networks_for(db: AsyncSession, honeypot: Honeypot) -> list[Network]:
             or_(IgnoredSource.company_id.is_(None), IgnoredSource.company_id.in_(company_ids))
         )
     )
-    return _as_networks(result.scalars().all())
+    return as_networks(result.scalars().all())
 
 
 async def entries_visible_to(db: AsyncSession, user: User) -> list[IgnoredSource]:

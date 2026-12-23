@@ -1,4 +1,7 @@
 {% extends "base.html" %}
+{% from "events/_tabs.html" import event_tabs %}
+{% from "partials/_quick_ranges.html" import quick_ranges %}
+{% from "partials/_event_badge.html" import event_badge, severity_legend %}
 
 {% block title %}{{ t(request, "nav.events") }} — Honeypot Shelf{% endblock %}
 {% block main_class %}container-wide{% endblock %}
@@ -7,9 +10,23 @@
   <div class="page-header">
     <h1>{{ t(request, "nav.events") }}</h1>
   </div>
-  <p class="hint">{{ t(request, "events.intro") }} <a href="/events/ignored">{{ t(request, "events.ignored.title") }}</a></p>
+  {{ event_tabs(request, "events") }}
+  <p class="hint">{{ t(request, "events.intro") }}</p>
+
+  {{ quick_ranges(request, "/events", query, range_key, ranges) }}
 
   <form method="get" action="/events" class="search-form">
+    {% for name in ("range", "city", "asn") if query[name] %}
+      <input type="hidden" name="{{ name }}" value="{{ query[name] }}">
+    {% endfor %}
+    {% if companies | length > 1 %}
+      <select name="company_id" aria-label="{{ t(request, 'events.filter.company') }}">
+        <option value="">{{ t(request, "events.filter.any_company") }}</option>
+        {% for company in companies %}
+          <option value="{{ company.id }}" {% if filters.company_id == company.id %}selected{% endif %}>{{ company.name }}</option>
+        {% endfor %}
+      </select>
+    {% endif %}
     <input type="search" name="src_ip" value="{{ query.src_ip or '' }}" maxlength="64"
            placeholder="{{ t(request, 'events.filter.src_ip') }}" aria-label="{{ t(request, 'events.filter.src_ip') }}">
     <select name="honeypot_id" aria-label="{{ t(request, 'events.column.honeypot') }}">
@@ -28,11 +45,11 @@
            placeholder="{{ t(request, 'events.filter.country') }}" aria-label="{{ t(request, 'events.filter.country') }}">
     <label class="search-form-label">
       {{ t(request, "events.filter.since") }}
-      <input type="datetime-local" name="since" value="{{ filters.since | local_input if filters.since else '' }}">
+      <input type="datetime-local" name="since" value="{{ filters.since | local_input if custom_range and filters.since else '' }}">
     </label>
     <label class="search-form-label">
       {{ t(request, "events.filter.until") }}
-      <input type="datetime-local" name="until" value="{{ filters.until | local_input if filters.until else '' }}">
+      <input type="datetime-local" name="until" value="{{ filters.until | local_input if custom_range and filters.until else '' }}">
     </label>
     <label class="search-form-label">
       <input type="checkbox" name="include_ignored" value="1" {{ 'checked' if filters.include_ignored else '' }}>
@@ -46,8 +63,16 @@
     <a class="button button-secondary" href="/events/export?format=json{{ '&' ~ query_string if query_string else '' }}">{{ t(request, "events.export_json") }}</a>
   </form>
 
+  {% if query.city or query.asn %}
+    <p class="hint">
+      {% if query.city %}{{ t(request, "events.filter.city") }}: <strong>{{ query.city }}</strong>{% endif %}
+      {% if query.asn %}{{ t(request, "events.filter.provider") }}: <strong>AS{{ query.asn }}</strong>{% endif %}
+    </p>
+  {% endif %}
+
   {% if rows %}
     <p class="table-summary">{{ t(request, "events.total", count=total) }}</p>
+    {{ severity_legend(request) }}
     <div class="monitoring-table-wrap">
       <table class="data-table">
         <thead>
@@ -66,7 +91,7 @@
               <td class="cell-nowrap"><a href="/events/{{ event.id }}" title="{{ t(request, 'events.detail.open') }}">{{ event.occurred_at | local_time('%Y-%m-%d %H:%M:%S %Z') }}</a></td>
               <td><a href="/honeypots/{{ event.honeypot_id }}/status">{{ event.honeypot.name }}</a></td>
               <td>
-                <a class="badge" href="/events?event_type={{ event.event_type | urlencode }}">{{ label_of(event.event_type) }}</a>
+                {{ event_badge(request, label_of(event.event_type), severity_of(event.event_type, event.src_ip), "/events?event_type=" ~ (event.event_type | urlencode)) }}
                 {% if row.count > 1 %}<span class="badge badge-count" title="{{ t(request, 'events.repeated', count=row.count) }}">{{ row.count }}×</span>{% endif %}
                 {% if event.ignored %}<span class="badge badge-warn">{{ t(request, "events.ignored.badge") }}</span>{% endif %}
               </td>

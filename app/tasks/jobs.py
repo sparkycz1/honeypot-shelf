@@ -73,10 +73,16 @@ from app.services import (
     hardware_inventory,
     ignored_sources,
     mac_vendors,
+    unusual_events,
     watched_files,
 )
 from app.services.company_stats import compute_company_stats
-from app.services.geoip import GeoipDownloadError
+from app.services.geoip import (
+    GeoipDownloadError,
+    get_asn_reader,
+    lookup_provider,
+    refresh_asn_database,
+)
 from app.services.geoip import get_reader as get_geoip_reader
 from app.services.geoip import lookup as geoip_lookup
 from app.services.geoip import refresh_geoip_database as run_geoip_download
@@ -99,6 +105,7 @@ from app.services.notifications import (
     notify_health,
     notify_recovered,
     notify_unavailable,
+    notify_unusual,
 )
 from app.services.opencanary_logtypes import is_internal_logtype, logtype_label
 from app.ssh.authorized_keys import build_authorized_keys_append_command
@@ -1975,6 +1982,27 @@ def _note_host_key_change(honeypot: Honeypot, exc: SSHConnectionError) -> bool:
     return True
 
 
+async def _locate_sources(session: AsyncSession, rows: list[HoneypotEvent]) -> None:
+    """Note where each event's source is and whose network it belongs to.
+    Best-effort, resolved once at ingestion time — see
+    `app.services.geoip`'s module docstring. One reader for the whole
+    batch: no point re-checking `GeoipDatabase.updated_at` for every event
+    in the same poll."""
+    geoip_reader = await get_geoip_reader(session)
+    asn_reader = await get_asn_reader(session)
+    for row in rows:
+        geo = geoip_lookup(geoip_reader, row.src_ip) if geoip_reader is not None else None
+        if geo is not None:
+            row.src_country_code = geo.country_code
+            row.src_country_name = geo.country_name
+            row.src_city_name = geo.city_name
+            row.src_latitude = geo.latitude
+            row.src_longitude = geo.longitude
+        provider = lookup_provider(asn_reader, row.src_ip)
+        if provider is not None:
+            row.src_asn, row.src_as_name = provider.asn, provider.name
+
+
 async def _poll_honeypot_canary_log(honeypot_id: str) -> dict[str, Any]:
     """Connect to one honeypot, read whatever's new in its OpenCanary log
     since the last poll, and store each new line as a `HoneypotEvent`
@@ -2036,21 +2064,7 @@ async def _poll_honeypot_canary_log(honeypot_id: str) -> dict[str, Any]:
         for row in new_rows:
             row.ignored = ignored_sources.matches(row.src_ip, ignored_networks)
         loud_rows = [row for row in new_rows if not row.ignored]
-        # Best-effort, resolved once at ingestion time — see
-        # app.services.geoip's module docstring. A reader shared across
-        # this whole batch rather than one `resolve()` call per row: no
-        # point re-checking GeoipDatabase.updated_at for every event in
-        # the same poll.
-        geoip_reader = await get_geoip_reader(session)
-        if geoip_reader is not None:
-            for row in new_rows:
-                geo = geoip_lookup(geoip_reader, row.src_ip)
-                if geo is not None:
-                    row.src_country_code = geo.country_code
-                    row.src_country_name = geo.country_name
-                    row.src_city_name = geo.city_name
-                    row.src_latitude = geo.latitude
-                    row.src_longitude = geo.longitude
+        await _locate_sources(session, new_rows)
         session.add_all(new_rows)
         if result.new_offset >= 0:
             honeypot.opencanary_log_offset = result.new_offset
@@ -2141,6 +2155,60 @@ async def _poll_all_honeypot_canary_logs() -> None:
 @celery_app.task(name="app.tasks.jobs.poll_all_honeypot_canary_logs")
 def poll_all_honeypot_canary_logs() -> None:
     asyncio.run(_poll_all_honeypot_canary_logs())
+
+
+async def _check_unusual_events() -> int:
+    """Tell the rules that asked about attacks from inside the network,
+    spikes and addresses on several honeypots; how many were sent. See
+    `app.services.unusual_events`."""
+    columns = {
+        NotificationKind.INTERNAL_SOURCE: NotificationRule.notify_on_internal_source,
+        NotificationKind.EVENT_SPIKE: NotificationRule.notify_on_event_spike,
+        NotificationKind.MULTI_HONEYPOT: NotificationRule.notify_on_multi_honeypot,
+    }
+    async with db_session.AsyncSessionLocal() as session:
+        # Most installations have no such rule: one cheap question, done.
+        asked = await session.scalar(
+            select(NotificationRule.id)
+            .where(or_(*(column.is_(True) for column in columns.values())))
+            .limit(1)
+        )
+        if asked is None:
+            return 0
+        honeypots = list(
+            (
+                await session.execute(
+                    select(Honeypot)
+                    .options(selectinload(Honeypot.companies))
+                    .where(Honeypot.is_active)
+                )
+            ).scalars()
+        )
+        rules = {
+            kind: await _matching_notification_rules(session, honeypots, column)
+            for kind, column in columns.items()
+        }
+        findings = await unusual_events.check(session, honeypots, rules)
+        if findings:
+            app_settings = await get_or_create_app_settings(session)
+            for finding in findings:
+                attempted = await notify_unusual(
+                    app_settings,
+                    rule=finding.rule,
+                    honeypot=finding.honeypot,
+                    kind=finding.kind,
+                    details=finding.details,
+                    extra=finding.context,
+                    db=session,
+                )
+                if not attempted and not finding.muted:
+                    await unusual_events.forget(session, finding)
+        return len(findings)
+
+
+@celery_app.task(name="app.tasks.jobs.check_unusual_events")
+def check_unusual_events() -> int:
+    return asyncio.run(_check_unusual_events())
 
 
 async def _reapply_ignored_sources() -> dict[str, Any]:
@@ -3446,11 +3514,20 @@ async def _refresh_geoip_database() -> dict[str, Any]:
         app_settings = await get_or_create_app_settings(session)
         if not app_settings.geoip_enabled:
             return {"ok": True, "skipped": "GeoIP is not enabled."}
+        errors: list[str] = []
         try:
             await run_geoip_download(session, app_settings)
         except GeoipDownloadError as exc:
-            logger.warning("GeoIP database refresh failed: %s", exc)
-            return {"ok": False, "error": str(exc)}
+            errors.append(str(exc))
+        if app_settings.geoip_asn_url_encrypted is not None:
+            # Its own download: one failing must not keep the other old.
+            try:
+                await refresh_asn_database(session, app_settings)
+            except GeoipDownloadError as exc:
+                errors.append(str(exc))
+        if errors:
+            logger.warning("GeoIP database refresh failed: %s", "; ".join(errors))
+            return {"ok": False, "error": "; ".join(errors)}
         return {"ok": True}
 
 

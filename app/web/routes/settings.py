@@ -51,11 +51,20 @@ from app.db.models.app_settings import (
     VpnProvider,
 )
 from app.db.models.audit_log import AuditOutcome
+from app.db.models.geoip_database import ASN_ID as GEOIP_ASN_ID
 from app.db.models.geoip_database import SINGLETON_ID as GEOIP_SINGLETON_ID
 from app.db.models.geoip_database import GeoipDatabase
 from app.db.models.honeypot import AuthMethod, Honeypot
 from app.db.session import get_db
-from app.services import app_update, auto_backup, full_backup, mac_vendors, netbird, wireguard
+from app.services import (
+    app_update,
+    auto_backup,
+    full_backup,
+    geoip,
+    mac_vendors,
+    netbird,
+    wireguard,
+)
 from app.services.syslog_transport import DEFAULT_SYSLOG_PORT, SyslogProtocol
 from app.ssh.identity import (
     activate_pending_identity,
@@ -154,6 +163,7 @@ async def _render_settings(
         context["app_update"] = app_update.read_status()
     if tab == "geoip" and "geoip_status" not in context:
         context["geoip_status"] = await db.get(GeoipDatabase, GEOIP_SINGLETON_ID)
+        context["asn_status"] = await db.get(GeoipDatabase, GEOIP_ASN_ID)
     response = templates.TemplateResponse(request, "settings/index.html", context)
     if new_cookie:
         set_csrf_cookie(response, new_cookie)
@@ -1118,6 +1128,8 @@ async def update_geoip_settings(
     # encrypted the same way).
     geoip_primary_url: str = Form(""),
     geoip_backup_url: str = Form(""),
+    geoip_asn_url: str = Form(""),
+    geoip_asn_remove: str = Form(""),
     geoip_refresh_interval_hours: str = Form("168"),
 ) -> Response:
     """Saves the GeoIP database source(s) — see `app.services.geoip` for
@@ -1150,6 +1162,11 @@ async def update_geoip_settings(
         app_settings.geoip_primary_url_encrypted = encrypt_secret(geoip_primary_url.strip())
     if geoip_backup_url.strip():
         app_settings.geoip_backup_url_encrypted = encrypt_secret(geoip_backup_url.strip())
+    if geoip_asn_url.strip():
+        app_settings.geoip_asn_url_encrypted = encrypt_secret(geoip_asn_url.strip())
+    elif geoip_asn_remove:
+        app_settings.geoip_asn_url_encrypted = None
+        await geoip.remove_asn_database(db)
     app_settings.geoip_refresh_interval_hours = interval_hours
     await db.commit()
 

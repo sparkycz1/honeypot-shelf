@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "partials/_event_badge.html" import event_badge %}
 
 {% block title %}{{ source.src_ip }} — {{ t(request, "nav.events") }} — Honeypot Shelf{% endblock %}
 {% block main_class %}container-wide{% endblock %}
@@ -34,6 +35,10 @@
         {% elif is_internal_ip(source.src_ip) %}{{ t(request, "events.internal_network") }}
         {% else %}—{% endif %}
       </dd>
+      {% if source.asn is not none %}
+        <dt>{{ t(request, "events.filter.provider") }}</dt>
+        <dd><a href="/events/attackers?asn={{ source.asn }}">{{ source.as_name or '?' }} (AS{{ source.asn }})</a></dd>
+      {% endif %}
     </dl>
   </section>
 
@@ -62,7 +67,7 @@
           <tbody>
             {% for event_type, count in source.event_types %}
               <tr>
-                <td><a class="badge" href="/events?src_ip={{ source.src_ip | urlencode }}&event_type={{ event_type | urlencode }}">{{ label_of(event_type) }}</a></td>
+                <td>{{ event_badge(request, label_of(event_type), severity_of(event_type, source.src_ip), "/events?src_ip=" ~ (source.src_ip | urlencode) ~ "&event_type=" ~ (event_type | urlencode)) }}</td>
                 <td>{{ count }}</td>
               </tr>
             {% endfor %}
@@ -116,7 +121,7 @@
             <tr>
               <td class="cell-nowrap"><a href="/events/{{ event.id }}">{{ event.occurred_at | local_time('%Y-%m-%d %H:%M:%S %Z') }}</a></td>
               <td><a href="/honeypots/{{ event.honeypot_id }}/status">{{ event.honeypot.name }}</a></td>
-              <td><span class="badge">{{ label_of(event.event_type) }}</span></td>
+              <td>{{ event_badge(request, label_of(event.event_type), severity_of(event.event_type, event.src_ip)) }}</td>
               <td>{{ event.dst_port if event.dst_port is not none else '—' }}</td>
             </tr>
           {% endfor %}

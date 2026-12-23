@@ -31,20 +31,27 @@ regional traffic most wants to see.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from urllib.parse import urlencode
 
 from fastapi import APIRouter, Depends, Request
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.dependencies import get_current_user
-from app.auth.scope import visible_company_ids
+from app.auth.scope import companies_visible_to
 from app.db.models.company import Company
 from app.db.models.geoip_database import SINGLETON_ID as GEOIP_SINGLETON_ID
 from app.db.models.geoip_database import GeoipDatabase
-from app.db.models.honeypot import Honeypot
 from app.db.models.honeypot_event import HoneypotEvent
 from app.db.models.user import User
 from app.db.session import get_db
+from app.services.event_search import (
+    RANGES,
+    EventFilters,
+    event_conditions,
+    parse_uuid,
+    range_start,
+)
 from app.services.geoip_display import (
     WORLD_LAND_PATH,
     country_flag,
@@ -57,6 +64,8 @@ from app.web.templating import templates
 router = APIRouter()
 
 _TOP_COUNTRIES_LIMIT = 20
+# Of the page; the REST API counts everything unless asked otherwise.
+DEFAULT_RANGE = "30d"
 _MAP_WIDTH = 760
 _MAP_HEIGHT = 380
 
@@ -67,6 +76,8 @@ class MapDot:
     y: float
     radius: float
     label: str
+    # The Events page, narrowed to this place.
+    href: str
 
 
 _TOP_INTERNAL_SOURCES = 10
@@ -75,18 +86,20 @@ _TOP_INTERNAL_SOURCES = 10
 _UNLOCATED_SOURCES_SCANNED = 100
 
 
-async def _build_map_context(db: AsyncSession, user: User) -> dict[str, object]:
-    company_ids = visible_company_ids(user)
-    # `None` for a superadmin means "every company" (see
-    # `visible_company_ids`'s own docstring) - including a honeypot
-    # attached to zero companies, same as the Dashboard's own
-    # `honeypot_query` - so this filter is only ever added at all for a
-    # non-superadmin.
-    scope_filters = [HoneypotEvent.ignored.is_(False)] + (
-        [HoneypotEvent.honeypot.has(Honeypot.companies.any(Company.id.in_(company_ids)))]
-        if company_ids is not None
-        else []
-    )
+async def _build_map_context(
+    db: AsyncSession, user: User, *, range_key: str = "all", company_id: str = ""
+) -> dict[str, object]:
+    filters = EventFilters(since=range_start(range_key), company_id=parse_uuid(company_id))
+    # What the links to the Events page carry over.
+    carried = {
+        key: value
+        for key, value in (
+            ("range", range_key if range_key in RANGES else ""),
+            ("company_id", str(filters.company_id or "")),
+        )
+        if value
+    }
+    scope_filters = event_conditions(user, filters)
 
     location_rows = (
         await db.execute(
@@ -136,6 +149,14 @@ async def _build_map_context(db: AsyncSession, user: User) -> dict[str, object]:
                 f"{row.src_city_name + ', ' if row.src_city_name else ''}"
                 f"{row.src_country_name or row.src_country_code}: {row.event_count}"
             ),
+            href="/events?"
+            + urlencode(
+                {
+                    "country": row.src_country_code or "",
+                    **({"city": row.src_city_name} if row.src_city_name else {}),
+                    **carried,
+                }
+            ),
         )
         for row in location_rows
     ]
@@ -146,6 +167,7 @@ async def _build_map_context(db: AsyncSession, user: User) -> dict[str, object]:
             "name": row.src_country_name or row.src_country_code,
             "flag": country_flag(row.src_country_code),
             "count": row.event_count,
+            "href": "/events?" + urlencode({"country": row.src_country_code, **carried}),
         }
         for row in country_rows
     ]
@@ -203,6 +225,14 @@ async def _build_map_context(db: AsyncSession, user: User) -> dict[str, object]:
         "total_events": total_events,
         "located_events": located_events,
         "is_superadmin": user.is_superadmin,
+        "range_key": range_key if range_key in RANGES else "all",
+        "ranges": [*RANGES, "all"],
+        "company_id": filters.company_id,
+        "companies": list(
+            (await db.execute(companies_visible_to(user).order_by(Company.name))).scalars()
+        ),
+        "query": carried,
+        "query_string": urlencode({"range": range_key, **carried}),
     }
 
 
@@ -211,8 +241,10 @@ async def map_page(
     request: Request,
     db: AsyncSession = Depends(get_db),
     user: User = Depends(get_current_user),
+    range: str = DEFAULT_RANGE,
+    company_id: str = "",
 ) -> object:
-    context = await _build_map_context(db, user)
+    context = await _build_map_context(db, user, range_key=range, company_id=company_id)
     return templates.TemplateResponse(request, "map/index.html", context)
 
 
@@ -221,9 +253,11 @@ async def map_panel(
     request: Request,
     db: AsyncSession = Depends(get_db),
     user: User = Depends(get_current_user),
+    range: str = DEFAULT_RANGE,
+    company_id: str = "",
 ) -> object:
     """The live-refreshed content div's own fetch target (see
     map/index.html) — same query as the full page, rendering just the
     inner partial."""
-    context = await _build_map_context(db, user)
+    context = await _build_map_context(db, user, range_key=range, company_id=company_id)
     return templates.TemplateResponse(request, "partials/_map_content.html", context)

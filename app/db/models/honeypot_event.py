@@ -20,7 +20,7 @@ import uuid
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import JSON, Boolean, Float, ForeignKey, Integer, String, func
+from sqlalchemy import JSON, BigInteger, Boolean, Float, ForeignKey, Integer, String, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
@@ -72,6 +72,12 @@ class HoneypotEvent(Base):
     src_city_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
     src_latitude: Mapped[float | None] = mapped_column(Float, nullable=True)
     src_longitude: Mapped[float | None] = mapped_column(Float, nullable=True)
+
+    # The network the address belongs to: its autonomous system's number and
+    # name ("AS16276 OVH SAS"), from the optional second database
+    # (`app.services.geoip`, Settings -> GeoIP). `None` like the location.
+    src_asn: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    src_as_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
 
     # The full OpenCanary payload (logdata + common fields), untouched —
     # source of truth for anything not promoted to its own column above.

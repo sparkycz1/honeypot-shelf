@@ -61,10 +61,11 @@ from app.core.version import APP_VERSION, commit_url, get_git_commit
 from app.db import timescale
 from app.db.models.app_settings import AppSettings
 from app.db.models.audit_log import AuditOutcome
+from app.db.models.geoip_database import ASN_ID as GEOIP_ASN_ID
 from app.db.models.geoip_database import SINGLETON_ID as GEOIP_SINGLETON_ID
 from app.db.models.geoip_database import GeoipDatabase
 from app.db.session import get_db
-from app.services import app_update, mac_vendors
+from app.services import app_update, geoip, mac_vendors
 from app.ssh.identity import get_or_create_identity
 from app.tasks.jobs import refresh_geoip_database
 from app.web.routes.honeypots_config import JOB_FAILED_MESSAGE
@@ -370,11 +371,14 @@ class GeoipSettings(BaseModel):
     enabled: bool
     primary_url: str | None = Field(default=None, max_length=2000)
     backup_url: str | None = Field(default=None, max_length=2000)
+    # The provider database; left out keeps the stored URL, "" removes it.
+    asn_url: str | None = Field(default=None, max_length=2000)
     refresh_interval_hours: int = Field(default=168, ge=1, le=24 * 365)
 
 
 async def _geoip_of(db: AsyncSession, app_settings: AppSettings) -> dict[str, object]:
     database = await db.get(GeoipDatabase, GEOIP_SINGLETON_ID)
+    providers = await db.get(GeoipDatabase, GEOIP_ASN_ID)
     return {
         "enabled": app_settings.geoip_enabled,
         "has_primary_url": app_settings.geoip_primary_url_encrypted is not None,
@@ -386,6 +390,12 @@ async def _geoip_of(db: AsyncSession, app_settings: AppSettings) -> dict[str, ob
             database.updated_at.isoformat() if database and database.updated_at else None
         ),
         "last_error": database.last_error if database else None,
+        "has_asn_url": app_settings.geoip_asn_url_encrypted is not None,
+        "asn_database_ready": providers is not None and providers.mmdb_data is not None,
+        "asn_database_updated_at": (
+            providers.updated_at.isoformat() if providers and providers.updated_at else None
+        ),
+        "asn_last_error": providers.last_error if providers else None,
     }
 
 
@@ -411,6 +421,11 @@ async def update_geoip_api(
         app_settings.geoip_primary_url_encrypted = encrypt_secret(primary)
     if backup:
         app_settings.geoip_backup_url_encrypted = encrypt_secret(backup)
+    if payload.asn_url is not None:
+        asn_url = payload.asn_url.strip()
+        app_settings.geoip_asn_url_encrypted = encrypt_secret(asn_url) if asn_url else None
+        if not asn_url:
+            await geoip.remove_asn_database(db)
     app_settings.geoip_refresh_interval_hours = payload.refresh_interval_hours
     await db.commit()
     await log_event(

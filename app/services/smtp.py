@@ -26,7 +26,14 @@ class SmtpNotConfiguredError(Exception):
     silent no-op, never a hard failure."""
 
 
-def send_email(app_settings: AppSettings, *, to_address: str, subject: str, body: str) -> None:
+def send_email(
+    app_settings: AppSettings,
+    *,
+    to_address: str,
+    subject: str,
+    body: str,
+    high_priority: bool = False,
+) -> None:
     """Synchronous SMTP send (stdlib `smtplib`) — always run this via
     `asyncio.to_thread` from an async caller, the same "sync library,
     async caller" seam every Celery task in `app.tasks.jobs` already
@@ -50,6 +57,9 @@ def send_email(app_settings: AppSettings, *, to_address: str, subject: str, body
     from_address = app_settings.smtp_from_address or app_settings.smtp_username or to_address
     message["From"] = f"{from_name} <{from_address}>"
     message["To"] = to_address
+    if high_priority:
+        message["Importance"] = "high"
+        message["X-Priority"] = "1"
     message.set_content(body)
 
     connect: type[smtplib.SMTP] = (

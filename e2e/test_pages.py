@@ -41,6 +41,10 @@ PAGES = [
     "/events?src_ip=203.0.113.",
     "/events/source/203.0.113.1",
     "/events/ignored",
+    "/events?range=24h",
+    "/events/attackers",
+    "/events/attackers?range=all&sort=honeypots",
+    "/events/blocklist",
     "/map",
     "/account/notifications",
     "/account/notifications/history",
@@ -235,6 +239,29 @@ def test_chart_tooltip_legend_and_drag_zoom(page: Any) -> None:
         page.mouse.up()
     assert "start=" in page.url and "end=" in page.url
     assert page.locator("details.range-custom[open]").count() == 1
+    assert page.problems == []
+
+
+def test_a_map_dot_opens_its_events_and_a_drag_does_not(page: Any) -> None:
+    _open(page, "/map?range=all")
+    dot = page.locator(".world-map a").first
+    box = dot.bounding_box()
+    assert box is not None
+    x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+
+    # Zoomed in, a drag that starts on the dot moves the map and stays here.
+    page.mouse.move(x, y)
+    page.mouse.wheel(0, -300)
+    page.mouse.down()
+    page.mouse.move(x + 60, y + 30, steps=5)
+    page.mouse.up()
+    page.wait_for_timeout(300)
+    assert "/map" in page.url
+
+    with page.expect_navigation():
+        dot.click()
+    assert "/events?" in page.url and "city=Frankfurt" in page.url
+    assert page.locator(".data-table tbody tr").count() > 0
     assert page.problems == []
 
 

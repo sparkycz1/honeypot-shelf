@@ -80,6 +80,10 @@ class NotificationRuleSave(BaseModel):
     notify_on_file_changed: bool = False
     notify_on_warranty_ending: bool = False
     warranty_notice_days: int = 60
+    notify_on_internal_source: bool = False
+    notify_on_event_spike: bool = False
+    notify_on_multi_honeypot: bool = False
+    multi_honeypot_count: int = 3
     alert_subject: str | None = None
     alert_body: str | None = None
     unavailable_subject: str | None = None
@@ -97,6 +101,9 @@ _FLAGS = (
     "notify_on_reboot_required",
     "notify_on_file_changed",
     "notify_on_warranty_ending",
+    "notify_on_internal_source",
+    "notify_on_event_spike",
+    "notify_on_multi_honeypot",
 )
 _TEXTS = (
     "name",
@@ -121,6 +128,7 @@ def _as_form(payload: NotificationRuleSave) -> FormData:
         ("unavailable_after_minutes", str(payload.unavailable_after_minutes)),
         ("recovered_after_minutes", str(payload.recovered_after_minutes)),
         ("warranty_notice_days", str(payload.warranty_notice_days)),
+        ("multi_honeypot_count", str(payload.multi_honeypot_count)),
         (
             "alert_throttle_minutes",
             "" if payload.alert_throttle_minutes is None else str(payload.alert_throttle_minutes),
@@ -181,6 +189,10 @@ def _rule_to_dict(rule: NotificationRule) -> dict[str, object]:
         "notify_on_file_changed": rule.notify_on_file_changed,
         "notify_on_warranty_ending": rule.notify_on_warranty_ending,
         "warranty_notice_days": rule.warranty_notice_days,
+        "notify_on_internal_source": rule.notify_on_internal_source,
+        "notify_on_event_spike": rule.notify_on_event_spike,
+        "notify_on_multi_honeypot": rule.notify_on_multi_honeypot,
+        "multi_honeypot_count": rule.multi_honeypot_count,
         "alert_subject": rule.alert_subject,
         "alert_body": rule.alert_body,
         "unavailable_subject": rule.unavailable_subject,

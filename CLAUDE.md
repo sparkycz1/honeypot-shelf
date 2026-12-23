@@ -236,6 +236,19 @@ something here works a certain way.
   is a security signal), and skip covered honeypots in scheduled tasks
   when `pause_scheduled_tasks` is set. A muted send is logged with
   `NotificationLog.muted_by`, never dropped silently.
+- **Events grouped or filtered anywhere go through
+  `app.services.event_search.event_conditions`** (company scope, ignored
+  sources, ranges) — a new event query that builds its own `WHERE` is how
+  one company sees another's data. How serious an event is comes from
+  `app.services.event_severity`, never stored.
+- **The blocklist** (`app.services.blocklist`) never lists an internal or
+  ignored address or a honeypot, and one whose sender can be forged
+  (`SPOOFABLE_TYPES`) only when the company asked for scans; sharing
+  between companies gives addresses only. Its feed URL is a secret: only
+  the hash is stored, and `app.core.logging` keeps it out of the access log.
+- **Unusual-activity notifications** (`app.services.unusual_events`) are
+  announced once: `UnusualNotice` remembers it, `muted_until` marks one a
+  maintenance window swallowed, so it is news again afterwards.
 - **Live updates are a doorbell, not a data feed** (`app/services/
   live_updates.py` → `app/web/routes/live_ws.py` → `static/js/
   live-updates.js`): a push carries only `{"kind": ...}` on a
