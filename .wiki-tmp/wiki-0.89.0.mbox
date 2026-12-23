@@ -1,0 +1,234 @@
+From f109a6e3289ec32c7a1f436f0d91951f176b816a Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Wed, 23 Dec 2026 10:34:32 +0000
+Subject: [PATCH] 0.89.0: required second factor, inactivity, confirming before
+ sensitive actions, Trusted Types
+
+---
+ Architecture.md        | 11 ++++++-
+ Authentication-RBAC.md | 72 ++++++++++++++++++++++++++++++++++++------
+ Configuration.md       |  4 +--
+ Development.md         | 11 +++++--
+ Honeypot-Management.md |  2 ++
+ REST-API.md            |  9 ++++--
+ 6 files changed, 92 insertions(+), 17 deletions(-)
+
+diff --git a/Architecture.md b/Architecture.md
+index ed55c58..da6f56b 100644
+--- a/Architecture.md
++++ b/Architecture.md
+@@ -171,13 +171,22 @@ project's own wiki for the exhaustive version. Specifically:
+   `/static/...?v=<content hash>` — and served `immutable`; a bare
+   `/static/` URL must revalidate, so an upgrade never pairs new HTML with
+   a stale stylesheet or script.
++- **Trusted Types**: the browser refuses to turn a string into HTML or
++  script (`innerHTML` and the like) anywhere but in the two places
++  `static/js/trusted-types.js` lets through, both of which only parse.
++  Enforced on every page except `/api` (Swagger UI). htmx's own expression
++  evaluation is switched off (`static/js/htmx-hardening.js`).
++- **Cookie names**: with `APP_ENV=production` the session, sign-in and
++  CSRF cookies carry the `__Host-` prefix, so a neighbouring subdomain or
++  a plain-HTTP page can't set or overwrite them.
+ - **Requests from other sites**: next to the CSRF token, a write the
+   browser marks as started by another site or subdomain
+   (`Sec-Fetch-Site`) is refused with a 403. `/api/` is exempt: it needs a
+   bearer token no other site can make a browser send.
+ - **Open terminals and followed logs** re-check the account every 30
+   seconds and close once it is signed out, deactivated or may no longer
+-  write to that honeypot.
++  write to that honeypot. The session's idle timeout closes them too,
++  unless something was typed or printed in the terminal.
+ - **WebSockets** (terminal, Logs' live follow, Initialize, live updates) authenticate by hand
+   (`app.auth.middleware` doesn't run for them) and refuse a handshake
+   whose `Origin` names another host (`app.auth.websocket_origin`) — the
+diff --git a/Authentication-RBAC.md b/Authentication-RBAC.md
+index 00b16f1..0914b86 100644
+--- a/Authentication-RBAC.md
++++ b/Authentication-RBAC.md
+@@ -58,10 +58,9 @@ write-tier — hidden from nav and `403` if reached directly.
+ Unchanged in mechanism from debcontrol — `UserSession` rows (not signed
+ cookies), self-service TOTP with recovery codes, WebAuthn/passkeys,
+ per-user API tokens (prefixed `hhpat_`) scoped to whatever the owning
+-account currently permits, the same per-IP login rate limiter. One
+-simplification: **no per-role mandatory TOTP** (there are no roles) —
+-TOTP/passkeys are purely self-service; a fleet-wide "require 2FA"
+-toggle would live on `AppSettings` instead.
++account currently permits, the same per-IP login rate limiter. There are
++no roles, so a mandatory second factor isn't set per role but
++[for the whole instance](#sign-in-policy-settings--security).
+ 
+ - **Codes work once.** An authenticator code, or any older one, is refused
+   after it was used (`User.totp_last_step`); so is a recovery code.
+@@ -102,9 +101,16 @@ superadmin is impersonating the account; API tokens are unaffected.
+ 
+ Superadmins set, on Settings → Security:
+ 
+-- **Sign out after inactivity** (default 720 minutes) and **maximum
+-  session length** (default 720 hours) — the sliding idle window and the
+-  absolute cap every `UserSession` gets.
++- **Sign out after inactivity** (on, 720 minutes by default; can be
++  switched off) and **maximum session length** (default 720 hours) — the
++  sliding idle window and the absolute cap every `UserSession` gets. See
++  [what counts as activity](#what-counts-as-activity).
++- **Require a second factor** — from nobody (default), superadmins,
++  superadmins and everyone with write access, or everyone. See
++  [below](#required-second-factor).
++- **Ask for the password or passkey again before sensitive actions** (off
++  by default) and after how many minutes. See
++  [below](#confirming-before-sensitive-actions).
+ - **Failed attempts before lockout** (default 5) and **lockout duration**
+   (default 15 minutes) — wrong passwords or second-factor codes in a row
+   on one account. The per-IP rate limit (30 sign-in attempts per 5
+@@ -119,8 +125,56 @@ Superadmins set, on Settings → Security:
+   `TRUSTED_PROXY_IPS` (and `TRUST_FORWARDED_FOR`) first.
+ 
+ The policy is cached in each process for 10 s; a save applies at once in
+-the process that handled it. `GET /api/v1/settings` reports it (read-only —
+-a wrong allowlist would lock every API token out too).
++the process that handled it. The API reads and changes it at
++`/api/v1/settings/sign-in-policy`, except the allowed networks: a wrong
++list would lock every API token out too.
++
++#### What counts as activity
++
++Loading a page, saving a form, and also typing, clicking or scrolling on
++a page that loads nothing (`session-idle.js` tells the server about it).
++In a terminal, anything typed **or printed** counts, so a long upgrade
++isn't cut off, but an idle prompt is.
++
++A panel refreshing itself does **not** count, so a page left open signs
++out. Shortly before, the page says so and offers *Stay signed in*; the
++time is shared by all open tabs. Afterwards the browser leaves for the
++sign-in page, so no customer data stays on an abandoned screen.
++
++#### Required second factor
++
++An authenticator app or a passkey, either is enough. Whoever has neither
++is sent to set one up at their next click and can't use anything else
++until then. Their API tokens and open connections are refused too. The
++Security tab lists the accounts that have no second factor yet; look at it
++before you switch the rule on.
++
++> [!NOTE]
++> Accounts signing in through **OIDC** are exempt: Honeypot Shelf offers
++> them no second factor of its own. Turn it on at the provider.
++
++#### Confirming before sensitive actions
++
++When the last proof of identity is older than the set number of minutes
++(15 by default), these ask for the password or passkey again:
++
++- opening a **terminal**;
++- deleting a **honeypot, company or user**;
++- creating or changing **accounts**, resetting a password, *Sign in as*;
++- **sign-in settings**: this policy, LDAP, OIDC, your passkeys,
++  authenticator app, API tokens and SSH keys;
++- rotating the app's **SSH key**, and **full backups** including the
++  automatic ones.
++
++A stolen session or an unlocked computer is then not enough. A page opens
++right after confirming; a form is **not** kept, so start that action
++again. Switching the setting on asks you to confirm once yourself.
++
++> [!WARNING]
++> With **OIDC** the provider has to say when the person last signed in
++> there (the standard `auth_time` claim, requested with `max_age=0`). One
++> that doesn't can't confirm anything, and its accounts would be shut out
++> of these actions.
+ 
+ WebAuthn's origin check and OIDC's `redirect_uri` both need
+ `request.url.scheme` to be correct — behind a TLS-terminating reverse
+diff --git a/Configuration.md b/Configuration.md
+index 3d374f7..0ddf385 100644
+--- a/Configuration.md
++++ b/Configuration.md
+@@ -38,7 +38,7 @@ Honeypot Shelf is configured in two places, on purpose:
+ | `APP_BIND_ADDRESS` | `0.0.0.0` | Host interface for that port; `127.0.0.1` keeps it local to a proxy on the same host |
+ | `TRUSTED_PROXY_IPS` | `*` | Proxies whose `X-Forwarded-Proto` is believed (needed for passkeys and OIDC behind TLS) |
+ | `TRUST_FORWARDED_FOR` | `false` | Also believe `X-Forwarded-For` for the client IP — only after narrowing `TRUSTED_PROXY_IPS` to your proxy |
+-| `APP_ENV` | `development` | Set `production` behind TLS: cookies become `Secure` and HSTS is sent |
++| `APP_ENV` | `development` | Set `production` behind TLS: cookies become `Secure` with a `__Host-` name and HSTS is sent |
+ | `DOMAIN`, `ACME_EMAIL` | — | Only for the bundled [Caddy](Reverse-Proxy-Caddy): your public name and the Let's Encrypt contact |
+ 
+ ### 💽 Database and Redis
+@@ -107,7 +107,7 @@ Administration → **Settings**, superadmin only. Every change is audited.
+ |---|---|
+ | **General** | The app's own SSH identity: rotate it, push it to every honeypot |
+ | **Checks & retention** | How often honeypots are pinged, polled for events, sampled and refreshed, timeouts and concurrency — and how long events, audit entries, trends, update runs, monitoring samples and notification history are kept |
+-| **Security** | Sign-in policy (session lifetime, lockout, network allowlist), verifying the audit log's hash chain, opt-in terminal session recording |
++| **Security** | Sign-in policy (session lifetime, inactivity, required second factor, confirming before sensitive actions, lockout, network allowlist), verifying the audit log's hash chain, opt-in terminal session recording |
+ | **Integrations** | Syslog for the audit log, LDAP, OIDC single sign-on, SMTP for email notifications, the MAC-address manufacturer list |
+ | **GeoIP** | Download address(es) of a MaxMind-format database for the [Map](Honeypot-Management#-geoip-and-the-map-page) |
+ | **VPN** | NetBird or WireGuard for reaching honeypots behind NAT |
+diff --git a/Development.md b/Development.md
+index a2663f8..b6b059d 100644
+--- a/Development.md
++++ b/Development.md
+@@ -206,9 +206,14 @@ Most examples online are for htmx 2. What differs here:
+ | attributes are inherited | only with `:inherited`, e.g. `hx-target:inherited` |
+ | a new request replaces the running one | it waits; `hx-sync="replace"` for search boxes |
+ 
+-The settings are in `base.html`. debcontrol is still on htmx 2, so
+-`htmx-events.js` repeats the events the shared `monitoring-chart.js` needs
+-under their old names.
++The settings are in `base.html`. Expressions in attributes (`hx-on:`, `js:`, a
++filter in `hx-trigger`) are switched off, and the browser refuses HTML
++strings from scripts
++([Trusted Types](Architecture#-security-model)).
++
++A script that fetches something by itself sends `X-Background-Refresh: 1`,
++so it doesn't keep an unused page signed in. htmx requests triggered by a
++timer, a page load or a live update get it automatically.
+ 
+ ## Error texts
+ 
+diff --git a/Honeypot-Management.md b/Honeypot-Management.md
+index c58245a..b517189 100644
+--- a/Honeypot-Management.md
++++ b/Honeypot-Management.md
+@@ -367,6 +367,8 @@ limit).
+   of every honeypot matching the list's current search and tags — unlike
+   `/honeypots/config/export`, which is the structural import/export
+   round trip. Audited as `honeypot.inventory_export`.
++- **Whose tags are offered**: the filter and the suggestions list only
++  tags on honeypots you can see; another company's tag names stay hidden.
+ - **Bulk tags**: `POST /honeypots/bulk/tags/add` and `/remove` from the bar
+   under the list; honeypots the account may only read are skipped.
+ - **Saved log views** (`SavedLogView`, `app.services.saved_log_views`) keep
+diff --git a/REST-API.md b/REST-API.md
+index 05e57c3..6d698c7 100644
+--- a/REST-API.md
++++ b/REST-API.md
+@@ -275,6 +275,7 @@ say `has_channel_token`, and leaving it out of an edit keeps it.
+ | `GET` | `/api/v1/settings` | Current settings (no secrets); `timescaledb` holds the TimescaleDB version and compression ages, `null` on PostgreSQL |
+ | `GET` / `PATCH` | `/api/v1/settings/checks` | Timeouts and background-check intervals |
+ | `GET` / `PATCH` | `/api/v1/settings/retention` | How long each kind of history is kept (`null` = forever) |
++| `GET` / `PATCH` | `/api/v1/settings/sign-in-policy` | Session length, inactivity, lockout, required second factor, confirming before sensitive actions; `GET` also lists the accounts without a second factor. The allowed networks are read-only (`/api/v1/settings`) |
+ | `GET` / `PUT` | `/api/v1/settings/geoip` | GeoIP source; the URLs are write-only |
+ | `POST` | `/api/v1/settings/geoip/refresh` | Download the database now |
+ | `GET` / `PUT` | `/api/v1/settings/mac-vendors` | MAC manufacturer list source |
+@@ -308,6 +309,10 @@ The bearer is either the shared `INFORM_TOKEN` from
+ write access (not read-only, not limited to companies — a new honeypot
+ belongs to no company yet). A refused attempt is audited.
+ 
++A device announcing itself again replaces its earlier entry. At most 200
++devices wait at a time (`429` beyond that), and one nobody added is
++deleted after 30 days.
++
+ ## 🚧 Not in the API
+ 
+ > [!IMPORTANT]
+@@ -316,8 +321,8 @@ belongs to no company yet). A refused attempt is audited.
+ Secrets, lock-out risk, or nothing a script could sensibly drive:
+ 
+ - the interactive **SSH terminal** and **Logs → Follow live** (WebSockets);
+-- **SSH key rotation**, **LDAP/OIDC**, **sign-in policy**, **SMTP** and
+-  the **audit log syslog** settings;
++- **SSH key rotation**, **LDAP/OIDC**, the sign-in policy's **allowed
++  networks**, **SMTP** and the **audit log syslog** settings;
+ - the readiness "Fix it" flow's one-time root password;
+ - **VPN** settings (NetBird, WireGuard): a setup key is a secret, and a
+   wrong setting cuts the app off from every honeypot behind the VPN;
+-- 
+2.43.0
+
