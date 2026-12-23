@@ -1,0 +1,75 @@
+{{ data.name }}
+{{ period }} ({{ data.period.timezone }}), {{ tr("report.honeypots_covered", count=data.honeypot_count) }}
+{% if data.covers %}
+{{ data.covers[:10] | join(", ") }}{% if data.covers | length > 10 %} …{% endif %}
+
+{% endif %}
+
+{{ tr("report.events") }}: {{ number(data.events) }}
+{{ tr("report.attackers") }}: {{ number(data.attackers) }}
+{{ tr("report.logins") }}: {{ number(data.logins) }}
+{% if data.availability is not none %}
+{{ tr("report.availability") }}: {{ percent(data.availability) }}
+{% endif %}
+{% if data.complete_since %}
+{{ tr("report.incomplete", day=day(data.complete_since)) }}
+{% endif %}
+{% if data.previous_events is not none %}
+{{ tr("report.previous", events=number(data.previous_events), attackers=number(data.previous_attackers)) }}{% if data.change_percent is not none %} ({{ "%+d" | format(data.change_percent) }} %){% endif %}
+
+{% endif %}
+{% if data.quiet %}
+
+{{ tr("report.quiet") }}
+{% endif %}
+{% if data.internal or data.unavailable %}
+
+{{ tr("report.attention") }}
+{% for ip, count in data.internal %}
+- {{ tr("report.internal_source", ip=ip, events=number(count)) }}
+{% endfor %}
+{% for row in data.unavailable %}
+- {{ tr("report.low_availability", name=row.name, percent=percent(row.availability)) }}
+{% endfor %}
+{% endif %}
+{% if data.days and not data.quiet %}
+
+{{ tr("report.section.days") }}
+{% for value, count in data.days %}
+- {{ day(value) }}: {{ number(count) }}
+{% endfor %}
+{% endif %}
+{% if data.honeypots %}
+
+{{ tr("report.section.honeypots") }}
+{% for row in data.honeypots %}
+- {{ row.name }}: {{ tr("report.events") }} {{ number(row.events) }}, {{ tr("report.attackers") }} {{ number(row.attackers) }}{% if row.availability is not none %}, {{ tr("report.availability") }} {{ percent(row.availability) }}{% endif %}
+
+{% endfor %}
+{% if data.honeypot_count > data.honeypots | length %}
+{{ tr("report.honeypots_cut", shown=data.honeypots | length, total=data.honeypot_count) }}
+{% endif %}
+{% endif %}
+{% if data.top_attackers %}
+
+{{ tr("report.section.attackers") }}
+{% for row in data.top_attackers %}
+- {{ row.src_ip }}{% if row.country_code %} ({{ row.country_code }}){% endif %}{% if row.as_name %}, {{ row.as_name }}{% endif %}: {{ number(row.events) }}
+{% endfor %}
+{% endif %}
+{% if data.countries %}
+
+{{ tr("report.section.countries") }}
+{% for code, name, count in data.countries %}
+- {{ name }}: {{ number(count) }}
+{% endfor %}
+{% endif %}
+{% if data.types %}
+
+{{ tr("report.section.types") }}
+{% for value, count in data.types %}
+- {{ event_label(value) }}: {{ number(count) }}
+{% endfor %}
+{% endif %}
+
+{{ tr("report.footer") }}

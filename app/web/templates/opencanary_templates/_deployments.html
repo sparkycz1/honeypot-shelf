@@ -1,0 +1,35 @@
+<div id="template-deployments"
+     {% if unfinished %}hx-get="/opencanary-templates/status" hx-trigger="every 3s" hx-swap="outerHTML"{% endif %}>
+  {% if deployments %}
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th>{{ t(request, "partials.updates.started") }}</th>
+          <th>{{ t(request, "partials.updates.honeypot") }}</th>
+          <th>{{ t(request, "canary_templates.template") }}</th>
+          <th>{{ t(request, "partials.updates.status") }}</th>
+          <th>{{ t(request, "canary_templates.by") }}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in deployments %}
+          <tr>
+            <td>{{ row.deployment.created_at | local_time('%Y-%m-%d %H:%M %Z') }}</td>
+            <td><a href="/honeypots/{{ row.deployment.honeypot_id }}">{{ row.deployment.honeypot.name }}</a></td>
+            <td>{{ t(request, "canary_templates.name." ~ row.deployment.template) }}</td>
+            <td>
+              <span class="badge {{ {'succeeded': 'badge-ok', 'failed': 'badge-error'}.get(row.status, '') }}">{{ t(request, "canary_templates.status." ~ row.status) }}</span>
+              {% if row.error %}<div class="table-summary">{{ message_text(request, row.error) }}</div>{% endif %}
+              {% for key in row.left_out %}
+                <div class="table-summary">{{ t(request, "canary_templates.left_out", service=t(request, "honeypots.config.module." ~ key)) }}</div>
+              {% endfor %}
+            </td>
+            <td>{{ row.deployment.created_by }}</td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  {% else %}
+    <p class="hint">{{ t(request, "canary_templates.none_yet") }}</p>
+  {% endif %}
+</div>

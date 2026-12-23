@@ -129,7 +129,7 @@ async def test_send_test_notification_logs_a_test_entry(client, db_session_facto
 
     sent: list[tuple[str, str]] = []
 
-    def fake_send_email(app_settings, *, to_address, subject, body, high_priority=False):
+    def fake_send_email(app_settings, *, to_address, subject, body, html=None, high_priority=False):
         sent.append((to_address, subject))
 
     monkeypatch.setattr("app.services.notifications.send_email", fake_send_email)
@@ -181,7 +181,7 @@ async def test_send_test_notification_body_matches_the_rule_owners_language(
 
     sent_bodies: list[str] = []
 
-    def fake_send_email(app_settings, *, to_address, subject, body, high_priority=False):
+    def fake_send_email(app_settings, *, to_address, subject, body, html=None, high_priority=False):
         sent_bodies.append(body)
 
     monkeypatch.setattr("app.services.notifications.send_email", fake_send_email)

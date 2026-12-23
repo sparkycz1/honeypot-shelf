@@ -45,6 +45,8 @@ class EventFilters:
     other filter in this app."""
 
     honeypot_id: uuid.UUID | None = None
+    # Only these honeypots; an empty tuple finds nothing.
+    honeypot_ids: tuple[uuid.UUID, ...] | None = None
     company_id: uuid.UUID | None = None
     event_type: str = ""
     source: str = ""
@@ -64,6 +66,7 @@ class EventFilters:
     def any(self) -> bool:
         return bool(
             self.honeypot_id
+            or self.honeypot_ids is not None
             or self.company_id
             or self.event_type
             or self.source
@@ -129,6 +132,8 @@ def event_conditions(user: User, filters: EventFilters) -> list[ColumnElement[bo
             )
     if filters.honeypot_id is not None:
         conditions.append(HoneypotEvent.honeypot_id == filters.honeypot_id)
+    if filters.honeypot_ids is not None:
+        conditions.append(HoneypotEvent.honeypot_id.in_(filters.honeypot_ids))
     if filters.event_type.strip():
         conditions.append(HoneypotEvent.event_type == filters.event_type.strip())
     if filters.source.strip():

@@ -35,12 +35,12 @@ from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import asyncssh
-from sqlalchemy import and_, delete, func, or_, select
+from sqlalchemy import and_, delete, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.audit import log_event, mark_purge
-from app.auth.scope import can_write_honeypot
+from app.auth.scope import can_see_honeypot, can_write_honeypot
 from app.core.app_settings import effective_event_retention_days, get_or_create_app_settings
 from app.core.config import get_settings
 from app.db import session as db_session
@@ -57,15 +57,18 @@ from app.db.models.honeypot_reachability_sample import HoneypotReachabilitySampl
 from app.db.models.honeypot_service import HoneypotService
 from app.db.models.honeypot_update_run import HoneypotUpdateRun, UpdateRunStatus, UpgradeStrategy
 from app.db.models.honeypot_watched_file import HoneypotWatchedFile
-from app.db.models.notification_log import NotificationKind, NotificationLog
+from app.db.models.notification_log import NotificationChannel, NotificationKind, NotificationLog
+from app.db.models.notification_report import NotificationReport
 from app.db.models.notification_rule import (
     HEALTH_DISK_FULL_DAYS,
     NotificationRule,
     NotificationScope,
 )
 from app.db.models.notification_rule_state import NotificationRuleState
+from app.db.models.opencanary_deployment import DeploymentStatus, OpenCanaryDeployment
 from app.db.models.pending_honeypot import PendingHoneypot
 from app.db.models.terminal_recording import TerminalRecording
+from app.db.models.user import User
 from app.services import (
     acknowledgements,
     auto_backup,
@@ -73,6 +76,8 @@ from app.services import (
     hardware_inventory,
     ignored_sources,
     mac_vendors,
+    opencanary_templates,
+    reports,
     unusual_events,
     watched_files,
 )
@@ -89,6 +94,7 @@ from app.services.geoip import refresh_geoip_database as run_geoip_download
 from app.services.honeypot_event_syslog import forward_honeypot_event_to_syslog
 from app.services.honeypot_events import build_event
 from app.services.honeypot_status import as_aware_utc, offline_cutoff
+from app.services.honeypot_tags import sync_module_tags
 from app.services.live_updates import (
     KIND_ACTIVITY,
     KIND_FACTS,
@@ -600,10 +606,15 @@ def refresh_mac_vendor_list(*, only_if_due: bool = True) -> dict[str, Any]:
     return asyncio.run(_refresh_mac_vendor_list(only_if_due=only_if_due))
 
 
-async def _read_honeypot_opencanary_config(honeypot_id: str) -> dict[str, Any]:
+async def _read_honeypot_opencanary_config(
+    honeypot_id: str, *, with_ssh_port: bool = False
+) -> dict[str, Any]:
     """The Honeypot Config tab's module editor — a fresh `cat` of
     `opencanary.conf` on every load, see `app.ssh.opencanary_config`'s
-    module docstring for why this is never cached in Honeypot Shelf's own DB."""
+    module docstring for why this is never cached in Honeypot Shelf's own DB.
+
+    `with_ssh_port` adds `ssh_port`, the port this connection arrived at on
+    the honeypot itself: behind a port forward, `Honeypot.port` is another."""
     async with db_session.AsyncSessionLocal() as session:
         app_settings = await get_or_create_app_settings(session)
         honeypot = await session.get(Honeypot, uuid.UUID(honeypot_id))
@@ -623,6 +634,14 @@ async def _read_honeypot_opencanary_config(honeypot_id: str) -> dict[str, Any]:
                     check=False,
                     timeout=app_settings.ssh_connect_timeout,
                 )
+                arrived_at = ""
+                if with_ssh_port:
+                    reply = await conn.run(
+                        'echo "${SSH_CONNECTION##* }"',
+                        check=False,
+                        timeout=app_settings.ssh_connect_timeout,
+                    )
+                    arrived_at = str(reply.stdout or "").strip()
         except (SSHConnectionError, OSError) as exc:
             logger.warning(
                 "read_honeypot_opencanary_config failed for %s: %s", honeypot.name, exc
@@ -642,7 +661,10 @@ async def _read_honeypot_opencanary_config(honeypot_id: str) -> dict[str, Any]:
         except ValueError as exc:
             return {"ok": False, "error": f"opencanary.conf isn't valid JSON: {exc}"}
 
-        return {"ok": True, "config": config}
+        answer: dict[str, Any] = {"ok": True, "config": config}
+        if arrived_at.isascii() and arrived_at.isdigit():
+            answer["ssh_port"] = int(arrived_at)
+        return answer
 
 
 @celery_app.task(
@@ -704,6 +726,64 @@ async def _write_honeypot_opencanary_config(
 )
 def write_honeypot_opencanary_config(honeypot_id: str, config: dict[str, Any]) -> dict[str, Any]:
     return asyncio.run(_write_honeypot_opencanary_config(honeypot_id, config))
+
+
+async def _apply_opencanary_template(deployment_id: str) -> bool:
+    """Run one `OpenCanaryDeployment`: read the honeypot's config, merge the
+    template in, write it back, and record how it went."""
+    async with db_session.AsyncSessionLocal() as session:
+        deployment = await session.get(OpenCanaryDeployment, uuid.UUID(deployment_id))
+        if deployment is None or deployment.status != DeploymentStatus.PENDING:
+            return False
+        honeypot = await session.get(Honeypot, deployment.honeypot_id)
+        template = opencanary_templates.TEMPLATES.get(deployment.template)
+        honeypot_id = str(deployment.honeypot_id)
+        port = honeypot.port if honeypot is not None else 0
+
+    left_out: list[str] = []
+    merged: dict[str, Any] = {}
+    if template is None:
+        result: dict[str, Any] = {"ok": False, "error": "Unknown template."}
+    else:
+        try:
+            result = await _read_honeypot_opencanary_config(honeypot_id, with_ssh_port=True)
+            if result["ok"]:
+                merged, left_out = opencanary_templates.merge(
+                    result["config"], template, taken_ports={port, result.get("ssh_port", port)}
+                )
+                result = await _write_honeypot_opencanary_config(honeypot_id, merged)
+        except Exception:
+            # The row must not stay "pending"; the reason is in the log.
+            logger.exception("Applying an OpenCanary template failed")
+            result = {
+                "ok": False,
+                "error": "The background job failed — see the worker log for details.",
+            }
+
+    async with db_session.AsyncSessionLocal() as session:
+        deployment = await session.get(OpenCanaryDeployment, uuid.UUID(deployment_id))
+        honeypot = await session.get(Honeypot, uuid.UUID(honeypot_id))
+        if deployment is None or honeypot is None:
+            return False
+        deployment.status = (
+            DeploymentStatus.SUCCEEDED.value if result["ok"] else DeploymentStatus.FAILED.value
+        )
+        deployment.error = None if result["ok"] else str(result.get("error") or "Unknown error.")
+        deployment.left_out = ",".join(left_out) or None
+        deployment.finished_at = datetime.now(UTC)
+        await session.commit()
+        if result["ok"]:
+            await sync_module_tags(session, honeypot, merged)
+            await session.commit()
+    return bool(result["ok"])
+
+
+@celery_app.task(
+    name="app.tasks.jobs.apply_opencanary_template",
+    time_limit=2 * _SSH_TASK_TIME_LIMIT_SECONDS,
+)
+def apply_opencanary_template(deployment_id: str) -> bool:
+    return asyncio.run(_apply_opencanary_template(deployment_id))
 
 
 async def _push_pending_ssh_key(honeypot_id: str) -> dict[str, Any]:
@@ -1221,14 +1301,19 @@ async def _matching_notification_rules(
         if not rule.user.is_active:
             continue
         if rule.scope == NotificationScope.HONEYPOT:
-            for honeypot in rule.honeypots:
-                if honeypot.id in by_honeypot:
-                    by_honeypot[honeypot.id].append(rule)
+            covered = {honeypot.id for honeypot in rule.honeypots}
         else:
             rule_company_ids = {company.id for company in rule.companies}
-            for honeypot_id, company_ids in company_ids_by_honeypot.items():
-                if rule_company_ids & company_ids:
-                    by_honeypot[honeypot_id].append(rule)
+            covered = {
+                honeypot_id
+                for honeypot_id, company_ids in company_ids_by_honeypot.items()
+                if rule_company_ids & company_ids
+            }
+        # A rule outlives its owner's access: somebody taken out of a company
+        # must stop hearing about its honeypots at once.
+        for honeypot in honeypots:
+            if honeypot.id in covered and can_see_honeypot(rule.user, honeypot):
+                by_honeypot[honeypot.id].append(rule)
     return by_honeypot
 
 
@@ -1527,6 +1612,132 @@ async def _announce_warranties() -> int:
 @celery_app.task(name="app.tasks.jobs.announce_warranties")
 def announce_warranties() -> int:
     return asyncio.run(_announce_warranties())
+
+
+# A report that could not be delivered is tried again this much later, this
+# many times in all.
+_REPORT_RETRY_SECONDS = 900
+_REPORT_ATTEMPTS = 3
+
+
+async def _send_due_reports() -> int:
+    """Queue every regular report whose time has come, one task each.
+    `next_run_at` moves on before anything is sent, and only for the run
+    that moves it, so a report never goes out twice."""
+    queued = 0
+    async with db_session.AsyncSessionLocal() as session:
+        now = datetime.now(UTC)
+        result = await session.execute(
+            select(NotificationReport)
+            .join(NotificationReport.user)
+            .where(
+                NotificationReport.is_enabled.is_(True),
+                NotificationReport.next_run_at <= now,
+                User.is_active.is_(True),
+            )
+        )
+        for report in result.scalars().all():
+            due = report.next_run_at
+            if due is None:
+                continue
+            claimed = await session.execute(
+                update(NotificationReport)
+                .where(NotificationReport.id == report.id, NotificationReport.next_run_at == due)
+                .values(next_run_at=reports.next_run(report, now), updated_at=report.updated_at)
+                .execution_options(synchronize_session=False)
+                .returning(NotificationReport.id)
+            )
+            if claimed.scalar_one_or_none() is None:
+                continue
+            await session.commit()
+            send_report.delay(str(report.id), as_aware_utc(due).isoformat())
+            queued += 1
+    return queued
+
+
+@celery_app.task(name="app.tasks.jobs.send_due_reports")
+def send_due_reports() -> int:
+    return asyncio.run(_send_due_reports())
+
+
+async def _send_report(
+    report_id: str,
+    at: str,
+    recipients: list[str] | None = None,
+    attempt: int = 1,
+    manual: bool = False,
+) -> int:
+    """Send one report as of `at`, and try the addresses that failed again
+    later. Returns how many failed."""
+    async with db_session.AsyncSessionLocal() as session:
+        report = await session.get(
+            NotificationReport,
+            uuid.UUID(report_id),
+            options=[selectinload(NotificationReport.user)],
+        )
+        if report is None or not report.user.is_active or not (report.is_enabled or manual):
+            return 0
+        failed = await reports.send(
+            session,
+            report.user,
+            report,
+            datetime.fromisoformat(at),
+            recipients=recipients,
+            even_if_quiet=manual,
+        )
+    if failed and not manual and attempt < _REPORT_ATTEMPTS:
+        send_report.apply_async(
+            args=[report_id, at, failed, attempt + 1], countdown=_REPORT_RETRY_SECONDS
+        )
+    return len(failed)
+
+
+async def _report_failed(
+    report_id: str, at: str, recipients: list[str] | None, attempt: int, manual: bool
+) -> None:
+    """The report could not even be put together: try again later, and in
+    the end say so in the owner's history."""
+    if not manual and attempt < _REPORT_ATTEMPTS:
+        send_report.apply_async(
+            args=[report_id, at, recipients, attempt + 1], countdown=_REPORT_RETRY_SECONDS
+        )
+        return
+    async with db_session.AsyncSessionLocal() as session:
+        report = await session.get(
+            NotificationReport,
+            uuid.UUID(report_id),
+            options=[selectinload(NotificationReport.user)],
+        )
+        if report is None:
+            return
+        for address in recipients or reports.recipients_of(report, report.user):
+            session.add(
+                NotificationLog(
+                    user_id=report.user_id,
+                    kind=NotificationKind.REPORT,
+                    channel=NotificationChannel.EMAIL,
+                    target=address,
+                    success=False,
+                    error="The report could not be put together — see the worker log for details.",
+                )
+            )
+        await session.commit()
+
+
+@celery_app.task(name="app.tasks.jobs.send_report", soft_time_limit=270)
+def send_report(
+    report_id: str,
+    at: str,
+    recipients: list[str] | None = None,
+    attempt: int = 1,
+    manual: bool = False,
+) -> int:
+    try:
+        return asyncio.run(_send_report(report_id, at, recipients, attempt, manual))
+    except Exception:  # also Celery's SoftTimeLimitExceeded
+        logger.exception("Sending a regular report failed")
+        asyncio.run(_report_failed(report_id, at, recipients, attempt, manual))
+        return 0
 
 
 _WATCHED_FILES_ACTOR = "watched files (automatic)"
@@ -3305,6 +3516,13 @@ async def _purge_old_honeypot_update_runs() -> None:
     recorded when the update was originally triggered is a separate table
     with its own (also configurable) retention and is unaffected."""
     async with db_session.AsyncSessionLocal() as session:
+        await session.execute(
+            delete(OpenCanaryDeployment).where(
+                OpenCanaryDeployment.created_at
+                < datetime.now(UTC) - timedelta(days=opencanary_templates.KEEP_DAYS)
+            )
+        )
+        await session.commit()
         app_settings = await get_or_create_app_settings(session)
         retention_days = app_settings.honeypot_update_run_retention_days
         if not retention_days:

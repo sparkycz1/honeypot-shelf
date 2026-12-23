@@ -52,6 +52,8 @@ class NotificationKind(enum.StrEnum):
     INTERNAL_SOURCE = "internal_source"
     EVENT_SPIKE = "event_spike"
     MULTI_HONEYPOT = "multi_honeypot"
+    # A regular report — see `app.services.reports`.
+    REPORT = "report"
 
 
 class NotificationLog(Base):

@@ -16,15 +16,15 @@ _ROOT = Path(__file__).resolve().parent.parent
 _TEMPLATES = _ROOT / "app" / "web" / "templates"
 _EN = _ROOT / "app" / "i18n" / "locales" / "en.json"
 
-# t(request, "key") or t(request, 'key'), optionally followed by `~`/`+`
+# t(request, "key") or t(request, 'key'), or an e-mail's tr("key"), optionally followed by `~`/`+`
 # (a dynamically completed key).
-_CALL = re.compile(r"""\bt\(\s*request\s*,\s*(["'])([A-Za-z0-9_.\-]+)\1\s*([~+])?""")
+_CALL = re.compile(r"""\b(?:t\(\s*request\s*,|tr\()\s*(["'])([A-Za-z0-9_.\-]+)\1\s*([~+])?""")
 
 
 def _template_keys() -> tuple[set[str], set[str]]:
     exact: set[str] = set()
     prefixes: set[str] = set()
-    for path in _TEMPLATES.rglob("*.html"):
+    for path in (*_TEMPLATES.rglob("*.html"), *_TEMPLATES.rglob("*.txt")):
         for match in _CALL.finditer(path.read_text(encoding="utf-8")):
             (prefixes if match.group(3) else exact).add(match.group(2))
     return exact, prefixes
@@ -46,7 +46,7 @@ def test_every_template_key_exists_in_english():
 # form error...). Same rule; `some.key` is a docstring example.
 _PY_EXAMPLES = {"some.key"}
 _PY_CALL = re.compile(
-    r"""\bt\(\s*request\s*,\s*(["'])([A-Za-z0-9_.\-]+)\1\s*([~+%]|\.format)?"""
+    r"""\b(?:t\(\s*request\s*,|tr\()\s*(["'])([A-Za-z0-9_.\-]+)\1\s*([~+%]|\.format)?"""
 )
 
 

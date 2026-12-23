@@ -36,9 +36,13 @@ from app.db.models.company_blocklist import CompanyBlocklist
 from app.db.models.company_snapshot import CompanySnapshot
 from app.db.models.honeypot import AuthMethod, Honeypot
 from app.db.models.honeypot_event import HoneypotEvent
+from app.db.models.honeypot_reachability_sample import HoneypotReachabilitySample
 from app.db.models.honeypot_tag import Tag
 from app.db.models.maintenance_window import MaintenanceWindow
+from app.db.models.notification_report import NotificationReport, ReportSection
+from app.db.models.opencanary_deployment import OpenCanaryDeployment
 from app.db.models.scheduled_task import ScheduledTask, ScheduleTargetType
+from app.db.models.user import User
 from app.db.session import get_db
 from app.main import app
 from tests.conftest import FakeRedis
@@ -82,6 +86,8 @@ HONEYPOTS = [
     ("initech-vpn-02", "Initech", "raspbian", "198.51.100.32", True, True, 0),
 ]
 
+REPORT_ID = uuid.UUID("00000000-0000-4000-8000-000000000001")
+
 # (file name, path, height in pixels) — "{hp}" in a path is the first demo
 # honeypot's id, "{sample}" the one `serve` adds with monitoring history;
 # the page is cut off at that height.
@@ -95,6 +101,9 @@ PAGES = [
     ("attackers", "/events/attackers", 1000),
     ("blocklist", "/events/blocklist", 1000),
     ("map", "/map", 1000),
+    ("notifications", "/account/notifications", 900),
+    ("report", "/account/notifications/reports/{report}/preview", 1300),
+    ("opencanary-templates", "/opencanary-templates?honeypot={hp}", 1100),
     ("scheduling-calendar", "/scheduling/calendar", 900),
     ("initialize", "/initialize", 900),
     ("api", "/api", 900),
@@ -168,16 +177,29 @@ async def seed_demo() -> tuple[str, str]:
             db.add(honeypot)
             await db.flush()
             first_id = first_id or str(honeypot.id)
+            db.add_all(
+                HoneypotReachabilitySample(
+                    honeypot_id=honeypot.id,
+                    checked_at=now - timedelta(hours=hour),
+                    reachable=reachable or hour > 30,
+                )
+                for hour in range(24 * 9)
+            )
             if not reporting:
                 continue
-            for _ in range(rng.randint(60, 160)):
+            # Mostly the past day, plus two quieter weeks for the report.
+            recent, older = rng.randint(60, 160), rng.randint(120, 260)
+            for n in range(recent + older):
+                first_minute, last_minute = (1, 1440) if n < recent else (1440, 15 * 1440)
                 address, place, provider = rng.choices(sources, weights)[0]
                 code, country, city, lat, lon = place
                 db.add(
                     HoneypotEvent(
                         honeypot_id=honeypot.id,
                         event_type=rng.choice(EVENT_TYPES),
-                        occurred_at=now - timedelta(minutes=rng.randint(1, 24 * 60)),
+                        occurred_at=now - timedelta(
+                            minutes=rng.randint(first_minute, last_minute)
+                        ),
                         src_ip=address,
                         src_port=rng.randint(30000, 65000),
                         dst_port=22,
@@ -208,6 +230,37 @@ async def seed_demo() -> tuple[str, str]:
             for minutes in (3, 11, 19)
         )
         db.add(CompanyBlocklist(company_id=companies["Acme"].id, enabled=True, min_honeypots=2))
+
+        # Regular reports, and templates applied to two honeypots.
+        owner = await db.scalar(select(User).where(User.is_superadmin))
+        assert owner is not None
+        for report_id, name, frequency in (
+            (REPORT_ID, "Weekly security report", "weekly"),
+            (uuid.uuid4(), "Monthly report for the management", "monthly"),
+        ):
+            db.add(
+                NotificationReport(
+                    id=report_id,
+                    user_id=owner.id,
+                    name=name,
+                    scope="all",
+                    frequency=frequency,
+                    sections=[section.value for section in ReportSection],
+                    timezone="Europe/Prague",
+                    recipients=["security@example.com"],
+                    next_run_at=now + timedelta(days=4),
+                )
+            )
+        for template, hours in (("nas", 2), ("printer", 26)):
+            db.add(
+                OpenCanaryDeployment(
+                    honeypot_id=uuid.UUID(first_id),
+                    template=template,
+                    status="succeeded",
+                    created_by="admin",
+                    created_at=now - timedelta(hours=hours),
+                )
+            )
 
         # A few schedules and a maintenance window for Scheduling's calendar.
         for name, action, cron, params, company in (
@@ -291,7 +344,7 @@ def capture(token: str, honeypot_id: str, sample_id: str) -> None:
         context.add_cookies([{"name": "session", "value": token, "url": BASE}])
         page = context.new_page()
         for name, path, height in PAGES:
-            page.goto(BASE + path.format(hp=honeypot_id, sample=sample_id))
+            page.goto(BASE + path.format(hp=honeypot_id, sample=sample_id, report=REPORT_ID))
             _settle(page)
             target = OUT / f"{name}.png"
             full_height = page.evaluate("document.documentElement.scrollHeight")

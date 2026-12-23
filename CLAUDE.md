@@ -249,6 +249,21 @@ something here works a certain way.
 - **Unusual-activity notifications** (`app.services.unusual_events`) are
   announced once: `UnusualNotice` remembers it, `muted_until` marks one a
   maintenance window swallowed, so it is news again afterwards.
+- **Regular reports** (`app.services.reports`, `NotificationReport`) belong
+  to one user, like a notification rule, and work out what they cover from
+  what that user can see when they are sent. `next_run_at` moves on before
+  anything goes out, so a report never comes twice. The e-mail's HTML keeps
+  every style in `templates/email/report.css`: the preview's CSP allows
+  exactly that block by hash, so no `style=` attribute in it.
+- **A notification rule reaches only what its owner sees now**
+  (`app.tasks.jobs._matching_notification_rules`): it outlives their access.
+- **OpenCanary templates** (`app.services.opencanary_templates`) decide
+  every decoy service and nothing else in `opencanary.conf`; a service on
+  the port the honeypot is managed over stays off. OpenCanary runs its TCP
+  banners only with `tcpbanner.enabled` on, which `build_write_command` sets.
+- **Exports are streamed** (`app.web.streamed_export.export_response`), never
+  collected in memory. **Metrics** (`GET /api/v1/metrics`,
+  `app.services.prometheus_metrics`) are company-scoped like everything else.
 - **Live updates are a doorbell, not a data feed** (`app/services/
   live_updates.py` → `app/web/routes/live_ws.py` → `static/js/
   live-updates.js`): a push carries only `{"kind": ...}` on a

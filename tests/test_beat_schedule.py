@@ -38,6 +38,7 @@ _EXPECTED_SCHEDULE_TASKS = {
     "purge-old-honeypot-update-runs": "app.tasks.jobs.purge_old_honeypot_update_runs",
     "purge-old-terminal-recordings": "app.tasks.jobs.purge_old_terminal_recordings",
     "announce-warranties": "app.tasks.jobs.announce_warranties",
+    "send-due-reports": "app.tasks.jobs.send_due_reports",
     "purge-old-notification-logs": "app.tasks.jobs.purge_old_notification_logs",
     "record-company-snapshots": "app.tasks.jobs.record_company_snapshots",
     "purge-old-company-snapshots": "app.tasks.jobs.purge_old_company_snapshots",

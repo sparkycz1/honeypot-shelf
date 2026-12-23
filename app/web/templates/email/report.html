@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="{{ lang }}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ data.name }}</title>
+<style>{{ style }}</style>
+</head>
+<body>
+<div class="page">
+  <div class="card">
+    <h1>{{ data.name }}</h1>
+    <p class="muted">{{ period }} ({{ data.period.timezone }}) · {{ tr("report.honeypots_covered", count=data.honeypot_count) }}</p>
+    {% if data.covers %}<p class="muted">{{ data.covers[:10] | join(", ") }}{% if data.covers | length > 10 %} …{% endif %}</p>{% endif %}
+    <table class="totals" role="presentation">
+      <tr>
+        <td><div class="total">{{ number(data.events) }}</div><div class="muted">{{ tr("report.events") }}</div></td>
+        <td><div class="total">{{ number(data.attackers) }}</div><div class="muted">{{ tr("report.attackers") }}</div></td>
+        <td><div class="total">{{ number(data.logins) }}</div><div class="muted">{{ tr("report.logins") }}</div></td>
+        <td><div class="total">{% if data.availability is not none %}{{ percent(data.availability) }}{% else %}–{% endif %}</div><div class="muted">{{ tr("report.availability") }}</div></td>
+      </tr>
+    </table>
+    {% if data.complete_since %}<p>{{ tr("report.incomplete", day=day(data.complete_since)) }}</p>{% endif %}
+    {% if data.previous_events is not none %}
+    <p class="muted">{{ tr("report.previous", events=number(data.previous_events), attackers=number(data.previous_attackers)) }}{% if data.change_percent is not none %} ({{ "%+d" | format(data.change_percent) }} %){% endif %}</p>
+    {% endif %}
+  </div>
+
+  {% if data.quiet %}
+  <div class="card"><p>{{ tr("report.quiet") }}</p></div>
+  {% endif %}
+
+  {% if data.internal or data.unavailable %}
+  <div class="card warn">
+    <h2>{{ tr("report.attention") }}</h2>
+    <ul>
+      {% for ip, count in data.internal %}<li>{{ tr("report.internal_source", ip=ip, events=number(count)) }}</li>{% endfor %}
+      {% for row in data.unavailable %}<li>{{ tr("report.low_availability", name=row.name, percent=percent(row.availability)) }}</li>{% endfor %}
+    </ul>
+  </div>
+  {% endif %}
+
+  {% if data.days and not data.quiet %}
+  <div class="card">
+    <h2>{{ tr("report.section.days") }}</h2>
+    <table class="days">
+      {% for value, count in data.days %}
+      {% set width = (count * 100 / most_events_a_day) | round(0, "ceil") | int %}
+      <tr>
+        <td>{{ day(value) }}</td>
+        <td class="bars">{% if width %}<table role="presentation"><tr><td class="bar" width="{{ width }}%">&nbsp;</td>{% if width < 100 %}<td>&nbsp;</td>{% endif %}</tr></table>{% endif %}</td>
+        <td class="num">{{ number(count) }}</td>
+      </tr>
+      {% endfor %}
+    </table>
+  </div>
+  {% endif %}
+
+  {% if data.honeypots %}
+  <div class="card">
+    <h2>{{ tr("report.section.honeypots") }}</h2>
+    <table>
+      <tr><th>{{ tr("report.column.honeypot") }}</th><th class="num">{{ tr("report.events") }}</th><th class="num">{{ tr("report.attackers") }}</th><th class="num">{{ tr("report.availability") }}</th></tr>
+      {% for row in data.honeypots %}
+      <tr><td>{{ row.name }}</td><td class="num">{{ number(row.events) }}</td><td class="num">{{ number(row.attackers) }}</td><td class="num">{% if row.availability is not none %}{{ percent(row.availability) }}{% else %}–{% endif %}</td></tr>
+      {% endfor %}
+    </table>
+    {% if data.honeypot_count > data.honeypots | length %}<p class="muted">{{ tr("report.honeypots_cut", shown=data.honeypots | length, total=data.honeypot_count) }}</p>{% endif %}
+  </div>
+  {% endif %}
+
+  {% if data.top_attackers %}
+  <div class="card">
+    <h2>{{ tr("report.section.attackers") }}</h2>
+    <table>
+      <tr><th>{{ tr("report.column.address") }}</th><th>{{ tr("report.column.network") }}</th><th class="num">{{ tr("report.events") }}</th><th class="num">{{ tr("report.column.honeypots") }}</th></tr>
+      {% for row in data.top_attackers %}
+      <tr><td>{{ row.src_ip }}{% if row.country_code %} ({{ row.country_code }}){% endif %}</td><td>{{ row.as_name or "–" }}</td><td class="num">{{ number(row.events) }}</td><td class="num">{{ row.honeypots }}</td></tr>
+      {% endfor %}
+    </table>
+  </div>
+  {% endif %}
+
+  {% if data.countries %}
+  <div class="card">
+    <h2>{{ tr("report.section.countries") }}</h2>
+    <table>
+      <tr><th>{{ tr("report.column.country") }}</th><th class="num">{{ tr("report.events") }}</th></tr>
+      {% for code, name, count in data.countries %}<tr><td>{{ name }}</td><td class="num">{{ number(count) }}</td></tr>{% endfor %}
+    </table>
+  </div>
+  {% endif %}
+
+  {% if data.types %}
+  <div class="card">
+    <h2>{{ tr("report.section.types") }}</h2>
+    <table>
+      <tr><th>{{ tr("report.column.type") }}</th><th class="num">{{ tr("report.events") }}</th></tr>
+      {% for value, count in data.types %}<tr><td>{{ event_label(value) }}</td><td class="num">{{ number(count) }}</td></tr>{% endfor %}
+    </table>
+  </div>
+  {% endif %}
+
+  <p class="muted">{{ tr("report.footer") }}</p>
+</div>
+</body>
+</html>

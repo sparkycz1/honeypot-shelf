@@ -181,6 +181,9 @@ class User(Base):
     notification_rules: Mapped[list[NotificationRule]] = relationship(
         back_populates="user", cascade="all, delete-orphan"
     )
+    notification_reports: Mapped[list[NotificationReport]] = relationship(
+        back_populates="user", cascade="all, delete-orphan"
+    )
 
     created_at: Mapped[datetime] = mapped_column(server_default=func.now(), nullable=False)
     updated_at: Mapped[datetime] = mapped_column(
@@ -274,6 +277,7 @@ class User(Base):
 if TYPE_CHECKING:
     from app.db.models.api_token import ApiToken
     from app.db.models.company_membership import CompanyMembership
+    from app.db.models.notification_report import NotificationReport
     from app.db.models.notification_rule import NotificationRule
     from app.db.models.totp_recovery_code import TotpRecoveryCode
     from app.db.models.user_session import UserSession

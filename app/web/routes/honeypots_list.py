@@ -66,7 +66,6 @@ from app.ssh.packages import PackageSource
 from app.ssh.power import PowerAction
 from app.web.honeypot_search import apply_tag_filter, honeypot_search_clause
 from app.web.redirects import safe_local_path
-from app.web.routes.audit import _csv_safe
 from app.web.routes.honeypots_common import (
     _get_all_tags,
     _get_companies,
@@ -75,6 +74,7 @@ from app.web.routes.honeypots_common import (
     need_power,
     need_updates,
 )
+from app.web.streamed_export import csv_safe
 from app.web.templating import templates
 
 router = honeypots_router()
@@ -563,14 +563,14 @@ def _inventory_row(honeypot: Honeypot, *, with_updates: bool) -> dict[str, objec
     else:
         status_label = "online" if honeypot.is_reachable else "offline"
     return {
-        "name": _csv_safe(honeypot.name),
+        "name": csv_safe(honeypot.name),
         "ip_address": honeypot.ip_address or "",
-        "hostname": _csv_safe(honeypot.discovered_hostname or ""),
-        "companies": _csv_safe(", ".join(company.name for company in honeypot.companies)),
-        "tags": _csv_safe(", ".join(tag.name for tag in honeypot.tags)),
+        "hostname": csv_safe(honeypot.discovered_hostname or ""),
+        "companies": csv_safe(", ".join(company.name for company in honeypot.companies)),
+        "tags": csv_safe(", ".join(tag.name for tag in honeypot.tags)),
         "status": status_label,
-        "os_version": _csv_safe(honeypot.os_version or ""),
-        "kernel_version": _csv_safe(honeypot.kernel_version or ""),
+        "os_version": csv_safe(honeypot.os_version or ""),
+        "kernel_version": csv_safe(honeypot.kernel_version or ""),
         "cpu_architecture": honeypot.cpu_architecture or "",
         "cpu_cores": number(honeypot.cpu_cores),
         "ram_gb": round(honeypot.ram_bytes / 1024**3, 1) if honeypot.ram_bytes else "",
@@ -703,7 +703,7 @@ async def export_honeypot_config_endpoint(
             # the full-fidelity round-trip for a runbook, same reasoning
             # companies are CSV-honeypots-only for. See _CONFIG_EXPORT_CSV_FIELDS.
             del row["runbook"]
-            writer.writerow({k: _csv_safe(v) for k, v in row.items()})
+            writer.writerow({k: csv_safe(v) for k, v in row.items()})
         return Response(
             content=buffer.getvalue(),
             media_type="text/csv",

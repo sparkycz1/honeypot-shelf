@@ -7,6 +7,7 @@
   <div class="page-header">
     <h1>{{ t(request, "notifications.title") }}</h1>
     <div class="page-header-actions">
+      <a href="#reports">{{ t(request, "notifications.reports.heading") }}</a>
       <a href="/account/notifications/history">{{ t(request, "notifications.history.link") }}</a>
     </div>
   </div>
@@ -25,6 +26,12 @@
     <div class="alert alert-ok"><p>{{ t(request, "notifications.test.sent") }}</p></div>
   {% endif %}
 
+  {% if report_error %}
+    <div class="alert alert-error"><p>{{ t(request, "notifications.reports.error." ~ report_error) }}</p></div>
+  {% elif report_sent %}
+    <div class="alert alert-ok"><p>{{ t(request, "notifications.reports.queued") }}</p></div>
+  {% endif %}
+
   <section class="panel">
     <h2>{{ t(request, "notifications.rules.heading") }}</h2>
     <p class="hint">{{ t(request, "notifications.rules.hint") }}</p>
@@ -36,7 +43,7 @@
     {% endif %}
 
     {# With nothing set up yet the form is the page: open, not behind a click. #}
-    <details class="stack-gap" {% if not rules %}open{% endif %}>
+    <details class="stack-gap" {% if not rules and not reports %}open{% endif %}>
       <summary class="button">{{ t(request, "notifications.rule.add_button") }}</summary>
       <form method="post" action="/account/notifications" class="form form-wide"
             autocomplete="off" data-rule-form>
@@ -87,6 +94,71 @@
                 </form>
                 <form method="post" action="/account/notifications/{{ rule.id }}/delete" class="inline-form"
                       data-confirm="{{ t(request, 'notifications.rule.confirm_delete', name=rule.name) }}">
+                  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                  <button type="submit" class="link-button">{{ t(request, "notifications.rule.delete") }}</button>
+                </form>
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    {% endif %}
+  </section>
+
+  <section class="panel" id="reports">
+    <h2>{{ t(request, "notifications.reports.heading") }}</h2>
+    <p class="hint">{{ t(request, "notifications.reports.hint") }}</p>
+    {% if not smtp_enabled %}
+      <div class="alert alert-warn"><p>{{ t(request, "notifications.reports.error.smtp") }}</p></div>
+    {% endif %}
+    <p><a class="button" href="/account/notifications/reports/new">{{ t(request, "notifications.reports.add") }}</a></p>
+    {% if reports %}
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>{{ t(request, "notifications.rule.name_label") }}</th>
+            <th>{{ t(request, "notifications.reports.covers") }}</th>
+            <th>{{ t(request, "notifications.reports.when") }}</th>
+            <th>{{ t(request, "notifications.reports.next") }}</th>
+            <th>{{ t(request, "notifications.reports.last") }}</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for report in reports %}
+            {% set hour = "%02d:00" | format(report.hour) %}
+            <tr>
+              <td>{{ report.name }}</td>
+              <td>
+                {% if report.scope == 'all' %}
+                  {{ t(request, "notifications.reports.scope_all") }}
+                {% elif report.scope == 'company' %}
+                  {{ t(request, "notifications.rule.scope_company") }}: {{ report.companies | map(attribute="name") | join(", ") or '—' }}
+                {% else %}
+                  {{ t(request, "notifications.rule.scope_honeypot") }}: {{ report.honeypots | map(attribute="name") | join(", ") or '—' }}
+                {% endif %}
+              </td>
+              <td>
+                {% if report.frequency == 'weekly' %}
+                  {{ t(request, "notifications.reports.weekly_at", day=t(request, "notifications.reports.weekday." ~ report.weekday), hour=hour) }}
+                {% else %}
+                  {{ t(request, "notifications.reports.monthly_at", day=report.day_of_month, hour=hour) }}
+                {% endif %}
+              </td>
+              <td>
+                {% if report.next_run_at %}{{ report.next_run_at | local_time('%Y-%m-%d %H:%M %Z') }}
+                {% else %}<span class="badge">{{ t(request, "notifications.reports.off") }}</span>{% endif %}
+              </td>
+              <td>{{ report.last_sent_at | local_time('%Y-%m-%d %H:%M %Z') if report.last_sent_at else '—' }}</td>
+              <td>
+                <a href="/account/notifications/reports/{{ report.id }}/preview" target="_blank" rel="noopener">{{ t(request, "notifications.reports.preview") }}</a>
+                <a href="/account/notifications/reports/{{ report.id }}/edit">{{ t(request, "notifications.rule.edit") }}</a>
+                <form method="post" action="/account/notifications/reports/{{ report.id }}/send" class="inline-form">
+                  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                  <button type="submit" class="link-button">{{ t(request, "notifications.reports.send_now") }}</button>
+                </form>
+                <form method="post" action="/account/notifications/reports/{{ report.id }}/delete" class="inline-form"
+                      data-confirm="{{ t(request, 'notifications.reports.confirm_delete', name=report.name) }}">
                   <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
                   <button type="submit" class="link-button">{{ t(request, "notifications.rule.delete") }}</button>
                 </form>

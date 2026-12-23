@@ -5,20 +5,19 @@ outside the app and, for a SIEM, live syslog forwarding (see
 
 from __future__ import annotations
 
-import csv
-import io
 import json
 from datetime import UTC, datetime
 from typing import Any
 
 from fastapi import APIRouter, Depends, Request, Response
-from sqlalchemy import select
+from sqlalchemy import Select, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.audit import log_event
 from app.auth.dependencies import require_superadmin
 from app.db.models.audit_log import AuditLogEntry, AuditOutcome
 from app.db.session import get_db
+from app.web import streamed_export
 from app.web.audit_search import apply_audit_filters
 from app.web.templating import templates
 
@@ -45,22 +44,6 @@ _EXPORT_FIELDS = (
     "prev_hash",
     "entry_hash",
 )
-
-
-# Spreadsheet apps (Excel, LibreOffice, Google Sheets) treat a cell starting
-# with one of these characters as a formula, not text — a honeypot/company
-# name or a username (all attacker-influenceable, end up in `summary`/
-# `target_label`/`details`) crafted like `=cmd|'/c calc'!A0` would otherwise
-# execute when an admin opens the exported CSV. Prefixing with a single quote
-# forces spreadsheet apps to treat it as plain text while leaving the actual
-# audit data (and the JSON export, never opened by a spreadsheet app) intact.
-_FORMULA_TRIGGER_CHARS = ("=", "+", "-", "@", "\t", "\r")
-
-
-def _csv_safe(value: Any) -> Any:
-    if isinstance(value, str) and value.startswith(_FORMULA_TRIGGER_CHARS):
-        return f"'{value}"
-    return value
 
 
 def _entry_to_export_row(entry: AuditLogEntry) -> dict[str, Any]:
@@ -166,40 +149,44 @@ async def export_audit_log(
     as CSV or JSON, for archival/compliance outside the app. A plain
     `<a href>` download link (see `audit/list.html`), not a POST: the only
     side effect is an audit entry for the export itself, not anything worth
-    CSRF-protecting. Not paginated — fetches every matching row in one go,
-    which is fine for an infrequent, admin-triggered action on a self-hosted
-    tool's own table, but could be slow on a very large, unfiltered log.
-    """
+    CSRF-protecting."""
     query = apply_audit_filters(
         select(AuditLogEntry), q=q, outcome=outcome, target_type=target_type, target_id=target_id
     )
-    result = await db.execute(query.order_by(AuditLogEntry.created_at.asc()))
-    entries = list(result.scalars().all())
+    return await export_response(
+        db, request, query, format=format, details={"q": q, "outcome": outcome}
+    )
 
+
+async def export_response(
+    db: AsyncSession,
+    request: Request,
+    query: Select[AuditLogEntry],
+    *,
+    format: str,
+    details: dict[str, object],
+) -> Response:
+    """The export itself, oldest entry first, shared with the REST API —
+    audited, and streamed however long the log is. It ends where the log
+    ended when it was asked for, so it never includes its own entry."""
+    query = query.where(AuditLogEntry.created_at <= datetime.now(UTC))
+    count = (
+        await db.execute(select(func.count()).select_from(query.order_by(None).subquery()))
+    ).scalar_one()
+    kind = "json" if format == "json" else "csv"
     await log_event(
         db,
         request=request,
         action="audit_log.export",
-        summary=f"Exported {len(entries)} audit log entry/entries as {format}",
-        details={"count": len(entries), "format": format, "q": q, "outcome": outcome},
+        summary=f"Exported {count} audit log entry/entries as {kind}",
+        details={"count": count, "format": kind, **details},
     )
-
-    timestamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
-    rows = [_entry_to_export_row(e) for e in entries]
-
-    if format == "json":
-        return Response(
-            content=json.dumps(rows, indent=2),
-            media_type="application/json",
-            headers={"Content-Disposition": f'attachment; filename="audit-log-{timestamp}.json"'},
-        )
-
-    buffer = io.StringIO()
-    writer = csv.DictWriter(buffer, fieldnames=_EXPORT_FIELDS)
-    writer.writeheader()
-    writer.writerows({k: _csv_safe(v) for k, v in row.items()} for row in rows)
-    return Response(
-        content=buffer.getvalue(),
-        media_type="text/csv",
-        headers={"Content-Disposition": f'attachment; filename="audit-log-{timestamp}.csv"'},
+    return streamed_export.export_response(
+        db,
+        query,
+        keys=(AuditLogEntry.created_at, AuditLogEntry.id),
+        to_row=_entry_to_export_row,
+        fields=_EXPORT_FIELDS,
+        name="audit-log",
+        format=kind,
     )

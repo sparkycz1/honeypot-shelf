@@ -321,6 +321,10 @@ celery_app.conf.beat_schedule = {
         "task": "app.tasks.jobs.announce_warranties",
         "schedule": crontab(hour=8, minute=7),
     },
+    "send-due-reports": {
+        "task": "app.tasks.jobs.send_due_reports",
+        "schedule": crontab(minute="*/5"),
+    },
     "purge-old-notification-logs": {
         "task": "app.tasks.jobs.purge_old_notification_logs",
         "schedule": crontab(hour=2, minute=17),
