@@ -9,8 +9,12 @@ File shape:
 
     {
       "meta": {"code": "cs", "label": "Čeština"},
+      "countries": {"DE": "Německo", "...": "..."},
       "strings": {"nav.dashboard": "Přehled", "...": "..."}
     }
+
+`countries` is optional: names by two-letter code, for what GeoIP only
+knows in English.
 
 `meta.code` must match the filename stem (`cs.json` → `"code": "cs"`) — a
 defensive check, not just convention, so a renamed or copy-pasted file
@@ -36,7 +40,7 @@ from __future__ import annotations
 import json
 import logging
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
@@ -56,6 +60,7 @@ class Locale:
     code: str
     label: str  # Native name, e.g. "Čeština" — shown in the picker, not "Czech".
     strings: dict[str, str]
+    countries: dict[str, str] = field(default_factory=dict)
 
 
 def _load_locale_file(path: Path) -> Locale | None:
@@ -71,6 +76,7 @@ def _load_locale_file(path: Path) -> Locale | None:
     if not isinstance(meta, dict) or not isinstance(strings, dict):
         logger.warning("i18n: skipping %s — missing/malformed \"meta\" or \"strings\"", path)
         return None
+    countries = data.get("countries")
     code, label = meta.get("code"), meta.get("label")
     if not isinstance(code, str) or not code or not isinstance(label, str) or not label:
         logger.warning("i18n: skipping %s — meta.code/meta.label must be non-empty strings", path)
@@ -87,6 +93,9 @@ def _load_locale_file(path: Path) -> Locale | None:
         code=code,
         label=label,
         strings={k: v for k, v in strings.items() if isinstance(k, str) and isinstance(v, str)},
+        countries={k: v for k, v in countries.items() if isinstance(v, str)}
+        if isinstance(countries, dict)
+        else {},
     )
 
 
@@ -200,6 +209,12 @@ def translate(locale: Locale, key: str, **kwargs: object) -> str:
         return template.format(**kwargs)
     except (KeyError, IndexError):
         return template
+
+
+def country_name(locale: Locale, code: str | None, name: str | None) -> str:
+    """A country in `locale`; `name` (GeoIP's, in English) or the bare code
+    where the language file does not list it."""
+    return locale.countries.get(code or "") or name or code or ""
 
 
 # `message.*`: the texts the app itself produces in English deep inside

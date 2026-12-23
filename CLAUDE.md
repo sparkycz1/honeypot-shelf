@@ -271,6 +271,24 @@ something here works a certain way.
   every decoy service and nothing else in `opencanary.conf`; a service on
   the port the honeypot is managed over stays off. OpenCanary runs its TCP
   banners only with `tcpbanner.enabled` on, which `build_write_command` sets.
+- **Lists load honeypots without their inventories**
+  (`app.db.honeypot_columns`: `without_details`, `names_only`,
+  `honeypot_of`); a column left out raises when read. `Company.honeypots`
+  and `.memberships` are `lazy="raise"`: `selectinload` them or count
+  (`company_stats.honeypot_counts`). `tests/test_page_budgets.py` fails a
+  page that asks once per honeypot or parses too much JSON.
+- **A honeypot shared by companies never names the others**: pages,
+  exports and the API go through `app.auth.scope.companies_shown`, a
+  company's syslog collector gets only its own name.
+  `tests/test_foreign_company_routes.py` walks every route with a
+  `{honeypot_id}`/`{company_id}` as an outsider and expects 404.
+- **Every page fits every screen**, 320 px to 4K: `e2e/test_pages.py`
+  opens each at `SIZES` and fails when something sticks out. On a phone
+  `table-cards.js` turns a `.data-table` of more than two columns into
+  cards.
+- **Country names** are translated by `country_name(request, code, name)`
+  from the `countries` section of a locale file, web pages and e-mail
+  only.
 - **Exports are streamed** (`app.web.streamed_export.export_response`), never
   collected in memory. **Metrics** (`GET /api/v1/metrics`,
   `app.services.prometheus_metrics`) are company-scoped like everything else.

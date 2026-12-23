@@ -25,8 +25,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.audit import log_event
 from app.auth.dependencies import get_current_user, require_write
-from app.auth.scope import has_company_access, honeypots_visible_to
+from app.auth.scope import has_company_access, honeypots_writable_by
 from app.core.csrf import get_or_create_csrf_token, set_csrf_cookie, verify_csrf
+from app.db.honeypot_columns import without_details
 from app.db.models.company import Company
 from app.db.models.honeypot import Honeypot
 from app.db.models.maintenance_window import MaintenanceWindow
@@ -68,11 +69,15 @@ async def _form_page(
     errors: list[str],
 ) -> Response:
     companies = await writable_companies(db, user)
-    honeypots = [
-        h
-        for h in (await db.execute(honeypots_visible_to(user).order_by(Honeypot.name))).scalars()
-        if any(has_company_access(user, c.id, write=True) for c in h.companies)
-    ]
+    # A window belongs to a company, so a honeypot with none can't be in one.
+    honeypots = (
+        await db.execute(
+            honeypots_writable_by(user)
+            .where(Honeypot.companies.any())
+            .options(*without_details())
+            .order_by(Honeypot.name)
+        )
+    ).scalars().all()
     csrf_token, new_cookie = get_or_create_csrf_token(request)
     response = templates.TemplateResponse(
         request,

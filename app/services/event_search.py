@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql import Select
 
 from app.auth.scope import visible_company_ids
+from app.db.honeypot_columns import honeypot_of
 from app.db.models.company import Company
 from app.db.models.honeypot import Honeypot
 from app.db.models.honeypot_event import HoneypotEvent
@@ -167,6 +168,7 @@ async def page_of_events(
     offset = (max(page, 1) - 1) * PAGE_SIZE
     result = await db.execute(
         apply_filters(select(HoneypotEvent), user, filters)
+        .options(honeypot_of(HoneypotEvent.honeypot))
         .order_by(HoneypotEvent.occurred_at.desc())
         .offset(offset)
         .limit(PAGE_SIZE + 1)

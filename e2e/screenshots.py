@@ -108,6 +108,13 @@ PAGES = [
     ("initialize", "/initialize", 900),
     ("api", "/api", 900),
 ]
+# The same in the light theme, and on a phone.
+LIGHT_PAGES = [("dashboard-light", "/dashboard", 1500)]
+PHONE_PAGES = [
+    ("phone-dashboard", "/dashboard", 844),
+    ("phone-honeypots", "/honeypots", 844),
+    ("phone-events", "/events", 844),
+]
 
 
 async def seed_demo() -> tuple[str, str]:
@@ -327,6 +334,12 @@ async def seed_demo() -> tuple[str, str]:
 
 def _settle(page: Page) -> None:
     page.wait_for_load_state("networkidle")
+    # The place kept free for a scrollbar, which a picture has none of.
+    page.evaluate(
+        "const s = new CSSStyleSheet();"
+        "s.replaceSync('html { scrollbar-gutter: auto !important }');"
+        "document.adoptedStyleSheets = [s];"
+    )
     page.wait_for_timeout(800)
 
 
@@ -336,24 +349,38 @@ def capture(token: str, honeypot_id: str, sample_id: str) -> None:
         # CHROMIUM_PATH: a browser already on the machine instead of
         # Playwright's own download.
         browser = p.chromium.launch(executable_path=os.environ.get("CHROMIUM_PATH"))
-        context = browser.new_context(
-            viewport={"width": 1440, "height": 900},
-            device_scale_factor=1,
-            color_scheme="dark",
+        # (pages, width, pixels per point, theme)
+        rounds = (
+            (PAGES, 1440, 1, "dark"),
+            (LIGHT_PAGES, 1440, 1, "light"),
+            (PHONE_PAGES, 390, 2, "dark"),
         )
-        context.add_cookies([{"name": "session", "value": token, "url": BASE}])
-        page = context.new_page()
-        for name, path, height in PAGES:
-            page.goto(BASE + path.format(hp=honeypot_id, sample=sample_id, report=REPORT_ID))
-            _settle(page)
-            target = OUT / f"{name}.png"
-            full_height = page.evaluate("document.documentElement.scrollHeight")
-            page.screenshot(
-                path=str(target),
-                full_page=True,
-                clip={"x": 0, "y": 0, "width": 1440, "height": min(height, full_height)},
+        for pages, width, scale, theme in rounds:
+            context = browser.new_context(
+                viewport={"width": width, "height": 900 if width > 1000 else 844},
+                device_scale_factor=scale,
+                color_scheme="light" if theme == "light" else "dark",
+                is_mobile=width < 1000,
             )
-            print(f"saved {target.relative_to(OUT.parent.parent)}")
+            context.add_cookies(
+                [
+                    {"name": "session", "value": token, "url": BASE},
+                    {"name": "theme", "value": theme, "url": BASE},
+                ]
+            )
+            page = context.new_page()
+            for name, path, height in pages:
+                page.goto(BASE + path.format(hp=honeypot_id, sample=sample_id, report=REPORT_ID))
+                _settle(page)
+                target = OUT / f"{name}.png"
+                full_height = page.evaluate("document.documentElement.scrollHeight")
+                page.screenshot(
+                    path=str(target),
+                    full_page=True,
+                    clip={"x": 0, "y": 0, "width": width, "height": min(height, full_height)},
+                )
+                print(f"saved {target.relative_to(OUT.parent.parent)}")
+            context.close()
         browser.close()
 
 

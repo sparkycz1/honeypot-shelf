@@ -24,6 +24,7 @@ from app.audit import log_event
 from app.auth.dependencies import get_current_user
 from app.auth.scope import companies_visible_to, honeypots_visible_to
 from app.core.csrf import verify_csrf
+from app.db.honeypot_columns import names_only
 from app.db.models.company import Company
 from app.db.models.honeypot import Honeypot
 from app.db.models.ignored_source import IgnoredSource
@@ -134,7 +135,7 @@ async def events_page(
     events, has_older = await page_of_events(db, user, filters, page)
     total = await count_events(db, user, filters)
     honeypots = (
-        await db.execute(honeypots_visible_to(user).order_by(Honeypot.name))
+        await db.execute(honeypots_visible_to(user).options(*names_only()).order_by(Honeypot.name))
     ).scalars()
 
     def label_of(logtype: object) -> str:

@@ -24,6 +24,7 @@ from app.auth.scope import (
 )
 from app.core.app_settings import get_or_create_app_settings
 from app.core.csrf import get_or_create_csrf_token, set_csrf_cookie, verify_csrf
+from app.db.honeypot_columns import honeypot_of
 from app.db.models.audit_log import AuditOutcome
 from app.db.models.honeypot import Honeypot
 from app.db.models.honeypot_event import HoneypotEvent
@@ -82,6 +83,7 @@ async def _build_activity_context(
     recent_result = await db.execute(
         select(HoneypotEvent)
         .where(HoneypotEvent.honeypot_id == honeypot.id, HoneypotEvent.ignored.is_(False))
+        .options(honeypot_of(HoneypotEvent.honeypot))
         .order_by(HoneypotEvent.occurred_at.desc())
         .limit(canary_activity_history.RECENT_EVENTS_LIMIT)
     )
@@ -254,7 +256,11 @@ async def export_honeypot_activity(
     (`app/web/routes/audit.py`) — a plain `<a href>`, not a POST."""
     honeypot = await _get_honeypot_or_404(honeypot_id, db, current_user)
 
-    query = select(HoneypotEvent).where(HoneypotEvent.honeypot_id == honeypot_id)
+    query = (
+        select(HoneypotEvent)
+        .where(HoneypotEvent.honeypot_id == honeypot_id)
+        .options(honeypot_of(HoneypotEvent.honeypot))
+    )
     valid_range_keys = {key for key, _label, _delta in monitoring_history.TIME_RANGES}
     window = window_from_query(range_key, start, end)
     if window.is_custom or range_key in valid_range_keys:

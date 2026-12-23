@@ -57,13 +57,13 @@
           {% if request.state.user.can_write() %}<a href="/batches">{{ t(request, 'batches.title') }}</a>{% endif %}
           {% if request.state.user.can_write() %}<a href="/opencanary-templates">{{ t(request, 'canary_templates.title') }}</a>{% endif %}
           <a href="/honeypots/hardware">{{ t(request, 'hardware.title') }}</a>
-          <a href="/honeypots/import">{{ t(request, 'honeypots.actions.bulk_import') }}</a>
+          {% if request.state.user.can_write() %}<a href="/honeypots/import">{{ t(request, 'honeypots.actions.bulk_import') }}</a>{% endif %}
           <a href="/honeypots/config/export?format=json">{{ t(request, 'honeypots.actions.export_json') }}</a>
           <a href="/honeypots/config/export?format=csv">{{ t(request, 'honeypots.actions.export_csv') }}</a>
-          <a href="/honeypots/config/import">{{ t(request, 'honeypots.actions.import_config') }}</a>
+          {% if request.state.user.is_superadmin %}<a href="/honeypots/config/import">{{ t(request, 'honeypots.actions.import_config') }}</a>{% endif %}
         </div>
       </details>
-      <a class="button" href="/honeypots/new">{{ t(request, 'honeypots.actions.add') }}</a>
+      {% if request.state.user.can_write() %}<a class="button" href="/honeypots/new">{{ t(request, 'honeypots.actions.add') }}</a>{% endif %}
     </div>
   </div>
 
@@ -182,7 +182,7 @@
         <p>{{ t(request, 'honeypots.empty.no_filter_match') }}</p>
       {% else %}
         <p>{{ t(request, 'honeypots.empty.none_yet') }}</p>
-        <a class="button" href="/honeypots/new">{{ t(request, 'honeypots.empty.add_first') }}</a>
+        {% if request.state.user.can_write() %}<a class="button" href="/honeypots/new">{{ t(request, 'honeypots.empty.add_first') }}</a>{% endif %}
       {% endif %}
     </div>
   {% else %}
@@ -219,11 +219,7 @@
                 <dt>{{ t(request, 'honeypots.table.ip') }}</dt><dd>{{ honeypot.ip_address }}</dd>
                 <dt>{{ t(request, 'honeypots.table.company') }}</dt>
                 <dd>
-                  {% if honeypot.companies %}
-                    {% for company in honeypot.companies %}<a href="/companies/{{ company.id }}">{{ company.name }}</a>{% if not loop.last %}, {% endif %}{% endfor %}
-                  {% else %}
-                    <span class="hint">—</span>
-                  {% endif %}
+                  {% for company in companies_shown(current_user, honeypot) %}{% if current_user.is_superadmin %}<a href="/companies/{{ company.id }}">{{ company.name }}</a>{% else %}{{ company.name }}{% endif %}{% if not loop.last %}, {% endif %}{% else %}<span class="hint">—</span>{% endfor %}
                 </dd>
               </dl>
               <div class="honeypot-card-badges">
@@ -254,7 +250,7 @@
         <table class="data-table honeypot-table">
           <thead>
             <tr>
-              <th><input type="checkbox" data-select-all="honeypot_ids" aria-label="{{ t(request, 'honeypots.list.select_all_aria') }}"></th>
+              <th><label class="select-all"><input type="checkbox" data-select-all="honeypot_ids" aria-label="{{ t(request, 'honeypots.list.select_all_aria') }}"><span aria-hidden="true">{{ t(request, 'honeypots.list.select_all_aria') }}</span></label></th>
               <th>{{ t(request, 'honeypots.table.name') }}</th>
               <th>{{ t(request, 'honeypots.table.tags') }}</th>
               <th>{{ t(request, 'honeypots.table.ip') }}</th>
@@ -271,8 +267,7 @@
                 <td><input type="checkbox" name="honeypot_ids" value="{{ honeypot.id }}"
                            aria-label="{{ t(request, 'honeypots.list.select_aria', name=honeypot.name) }}"></td>
                 <td>
-                  {{ render_os_badge(honeypot.os_id) }}
-                  <a href="/honeypots/{{ honeypot.id }}">{{ honeypot.name }}</a>
+                  <span class="name-with-icon">{{ render_os_badge(honeypot.os_id) }} <a href="/honeypots/{{ honeypot.id }}">{{ honeypot.name }}</a></span>
                 </td>
                 <td class="col-optional">
                   {% if honeypot.tags %}
@@ -284,11 +279,7 @@
                 <td class="col-optional col-card table-muted">{{ honeypot.ip_address }}</td>
                 <td class="col-optional">{{ honeypot.discovered_hostname or '—' }}</td>
                 <td class="col-optional col-card">
-                  {% if honeypot.companies %}
-                    {% for company in honeypot.companies %}<a href="/companies/{{ company.id }}">{{ company.name }}</a>{% if not loop.last %}, {% endif %}{% endfor %}
-                  {% else %}
-                    <span class="hint">—</span>
-                  {% endif %}
+                  {% for company in companies_shown(current_user, honeypot) %}{% if current_user.is_superadmin %}<a href="/companies/{{ company.id }}">{{ company.name }}</a>{% else %}{{ company.name }}{% endif %}{% if not loop.last %}, {% endif %}{% else %}<span class="hint">—</span>{% endfor %}
                 </td>
                 <td>{{ status_badge(request, honeypot) }}</td>
                 {% if request.state.user.can_write() %}<td>{% include "partials/honeypot_update_status_cell.html" %}</td>{% endif %}

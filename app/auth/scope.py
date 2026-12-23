@@ -132,6 +132,15 @@ def can_see_honeypot(user: User, honeypot: Honeypot) -> bool:
     return bool(user.company_ids() & {c.id for c in honeypot.companies})
 
 
+def companies_shown(user: User, honeypot: Honeypot) -> list[Company]:
+    """The honeypot's companies `user` may know about. A honeypot can be
+    shared by several companies: an account of one of them must not learn
+    from it who the others are. Every page, export and API answer that
+    names a honeypot's companies goes through here."""
+    company_ids = visible_company_ids(user)
+    return [c for c in honeypot.companies if company_ids is None or c.id in company_ids]
+
+
 def can_write_honeypot(user: User, honeypot: Honeypot) -> bool:
     """`True` if the user can write this honeypot through **any** of the
     companies it's attached to — a honeypot shared across companies is

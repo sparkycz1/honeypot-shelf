@@ -15,7 +15,7 @@ async def test_account_page_renders_in_czech(client, login_as):
     assert response.status_code == 200
     # Was hardcoded "Password"/"Passkeys"/"Sessions"/"API tokens" before.
     assert "Heslo" in response.text
-    assert "Passkeys" in response.text  # not translated, brand-name-like — stays as-is
+    assert "Přístupové klíče (passkeys)" in response.text
     assert "Relace" in response.text
     assert "API tokeny" in response.text
     assert "Změnit heslo" in response.text

@@ -102,11 +102,7 @@
       <dd>{{ t(request, 'honeypots.detail.auth_method_ssh_key') if honeypot.auth_method.value == 'ssh_key' else t(request, 'honeypots.detail.auth_method_password') }}</dd>
       <dt>{{ t(request, 'honeypots.detail.company') }}</dt>
       <dd>
-        {% if honeypot.companies %}
-          {% for company in honeypot.companies %}<a href="/companies/{{ company.id }}">{{ company.name }}</a>{% if not loop.last %}, {% endif %}{% endfor %}
-        {% else %}
-          —
-        {% endif %}
+        {% for company in companies_shown(current_user, honeypot) %}{% if current_user.is_superadmin %}<a href="/companies/{{ company.id }}">{{ company.name }}</a>{% else %}{{ company.name }}{% endif %}{% if not loop.last %}, {% endif %}{% else %}<span class="hint">—</span>{% endfor %}
       </dd>
       <dt>{{ t(request, 'honeypots.detail.tags') }}</dt>
       <dd>

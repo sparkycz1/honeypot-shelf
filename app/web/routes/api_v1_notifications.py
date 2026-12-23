@@ -339,7 +339,7 @@ async def send_test_notification_api(
     real honeypot in its scope. `sent` is false with the reason in `error`
     when it could not be delivered."""
     rule = await _get_rule_in_scope(db, user, rule_id, with_user=True)
-    honeypot = await _representative_honeypot(db, rule)
+    honeypot = await _representative_honeypot(db, user, rule)
     error: str | None
     if honeypot is None:
         error = "That company has no honeypot yet to send a test notification for."

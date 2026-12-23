@@ -45,6 +45,7 @@ from app.core.app_settings import effective_event_retention_days, get_or_create_
 from app.core.config import get_settings
 from app.db import session as db_session
 from app.db import timescale
+from app.db.honeypot_columns import without_details
 from app.db.models.app_settings import AppSettings
 from app.db.models.audit_log import AuditLogEntry, AuditOutcome
 from app.db.models.company import Company
@@ -1152,7 +1153,7 @@ async def _ping_all_honeypots() -> None:
         app_settings = await get_or_create_app_settings(session)
         result = await session.execute(
             select(Honeypot)
-            .options(selectinload(Honeypot.companies))
+            .options(*without_details())
             .where(Honeypot.is_active, Honeypot.ip_address.is_not(None))
         )
         honeypots = _due_honeypots(
@@ -1563,7 +1564,7 @@ async def _announce_warranties() -> int:
         app_settings = await get_or_create_app_settings(session)
         result = await session.execute(
             select(Honeypot)
-            .options(selectinload(Honeypot.companies))
+            .options(*without_details(Honeypot.health_announced))
             .where(Honeypot.warranty_until.is_not(None))
         )
         honeypots = [h for h in result.scalars().all() if hardware_inventory.applies(h)]
@@ -1867,7 +1868,9 @@ async def _refresh_all_honeypot_facts() -> None:
     async with db_session.AsyncSessionLocal() as session:
         app_settings = await get_or_create_app_settings(session)
         result = await session.execute(
-            select(Honeypot).where(Honeypot.is_active, Honeypot.host_key_fingerprint.is_not(None))
+            select(Honeypot)
+            .where(Honeypot.is_active, Honeypot.host_key_fingerprint.is_not(None))
+            .options(*without_details())
         )
         honeypots = _due_honeypots(
             list(result.scalars().all()),
@@ -2101,7 +2104,9 @@ async def _monitor_all_honeypots() -> None:
     async with db_session.AsyncSessionLocal() as session:
         app_settings = await get_or_create_app_settings(session)
         result = await session.execute(
-            select(Honeypot).where(Honeypot.is_active, Honeypot.host_key_fingerprint.is_not(None))
+            select(Honeypot)
+            .where(Honeypot.is_active, Honeypot.host_key_fingerprint.is_not(None))
+            .options(*without_details())
         )
         honeypots = _due_honeypots(
             list(result.scalars().all()),
@@ -2348,7 +2353,9 @@ async def _poll_all_honeypot_canary_logs() -> None:
     async with db_session.AsyncSessionLocal() as session:
         app_settings = await get_or_create_app_settings(session)
         result = await session.execute(
-            select(Honeypot).where(Honeypot.is_active, Honeypot.host_key_fingerprint.is_not(None))
+            select(Honeypot)
+            .where(Honeypot.is_active, Honeypot.host_key_fingerprint.is_not(None))
+            .options(*without_details())
         )
         honeypots = _due_honeypots(
             list(result.scalars().all()),
@@ -2390,7 +2397,7 @@ async def _check_unusual_events() -> int:
             (
                 await session.execute(
                     select(Honeypot)
-                    .options(selectinload(Honeypot.companies))
+                    .options(*without_details())
                     .where(Honeypot.is_active)
                 )
             ).scalars()

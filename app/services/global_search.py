@@ -23,6 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.auth.scope import companies_visible_to, honeypots_visible_to
+from app.db.honeypot_columns import names_only
 from app.db.models.company import Company
 from app.db.models.honeypot import Honeypot
 from app.db.models.notification_rule import NotificationRule
@@ -87,6 +88,7 @@ async def search(db: AsyncSession, user: User, query: str) -> list[SearchGroup]:
         await db.execute(
             honeypots_visible_to(user)
             .where(honeypot_search_clause(query))
+            .options(*names_only())
             .order_by(Honeypot.name)
             .limit(limit)
         )

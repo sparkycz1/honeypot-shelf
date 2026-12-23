@@ -99,8 +99,7 @@ visudo -cf /etc/sudoers.d/{{ honeypot.username }}</code></pre>
       {% endfor %}
     </select>
     <p class="hint">
-      {{ t(request, 'honeypots.edit.see_settings_pre') }} <a href="/settings">{{ t(request, 'nav.settings') }}</a>
-      {{ t(request, 'honeypots.edit.see_settings_post') }}
+      {{ t(request, 'honeypots.edit.see_settings_pre') }} <a href="/settings">{{ t(request, 'nav.settings') }}</a>{{ t(request, 'honeypots.edit.see_settings_post') }}
     </p>
 
     <label for="secret">{{ t(request, 'honeypots.edit.password') }}</label>

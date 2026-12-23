@@ -86,7 +86,7 @@
     <h2>{{ tr("report.section.countries") }}</h2>
     <table>
       <tr><th>{{ tr("report.column.country") }}</th><th class="num">{{ tr("report.events") }}</th></tr>
-      {% for code, name, count in data.countries %}<tr><td>{{ name }}</td><td class="num">{{ number(count) }}</td></tr>{% endfor %}
+      {% for code, name, count in data.countries %}<tr><td>{{ country(code, name) }}</td><td class="num">{{ number(count) }}</td></tr>{% endfor %}
     </table>
   </div>
   {% endif %}

@@ -19,3 +19,10 @@ td { padding: 6px 8px 6px 0; border-bottom: 1px solid #eef1f5; vertical-align: t
 .bars table { width: 100%; }
 .bars td { padding: 0; height: 12px; line-height: 12px; font-size: 1px; }
 .bar { background: #2f6fde; border-radius: 2px; }
+@media (max-width: 480px) {
+  .page { padding: 12px 8px; }
+  .card { padding: 16px 12px; }
+  td { overflow-wrap: anywhere; }
+  th { overflow-wrap: anywhere; white-space: normal; font-size: 12px; }
+  .total { font-size: 19px; }
+}

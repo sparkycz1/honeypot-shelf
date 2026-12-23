@@ -23,6 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.auth.scope import honeypots_visible_to
 from app.core.config import get_settings
 from app.core.timezones import zone
+from app.db.honeypot_columns import without_details
 from app.db.models.honeypot import Honeypot
 from app.db.models.user import User
 
@@ -133,6 +134,7 @@ async def inventory(db: AsyncSession, user: User) -> list[InventoryRow]:
     result = await db.execute(
         honeypots_visible_to(user)
         .where(Honeypot.is_physical.is_not(False))
+        .options(*without_details())
         .order_by(Honeypot.name)
         .limit(_MAX_LISTED)
     )
