@@ -40,6 +40,7 @@ from typing import TYPE_CHECKING, Any
 
 import asyncssh
 
+from app.services import ssh_failures
 from app.ssh.exceptions import HostKeyMismatchError, SSHConnectionError, UnknownHostKeyError
 
 if TYPE_CHECKING:
@@ -188,6 +189,7 @@ async def open_connection(
         async with asyncio.timeout(timeout_seconds):
             return await asyncssh.connect(**connect_kwargs)
     except (asyncssh.Error, OSError, TimeoutError) as exc:
+        await ssh_failures.note(honeypot.id)
         client = holder.get("client")
         presented = client.presented_fingerprint if client else None
         if presented and presented != honeypot.host_key_fingerprint:

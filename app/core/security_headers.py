@@ -70,10 +70,13 @@ class SecurityHeadersMiddleware:
                 headers["X-Content-Type-Options"] = "nosniff"
                 headers["X-Frame-Options"] = "DENY"
                 headers["Referrer-Policy"] = "no-referrer"
-                headers["Content-Security-Policy"] = (
+                # A page that is not part of the app's own interface (the
+                # preview of an e-mail report) brings its own, stricter one.
+                headers.setdefault(
+                    "Content-Security-Policy",
                     CONTENT_SECURITY_POLICY
                     if scope["path"] in _NO_TRUSTED_TYPES
-                    else CONTENT_SECURITY_POLICY + TRUSTED_TYPES
+                    else CONTENT_SECURITY_POLICY + TRUSTED_TYPES,
                 )
                 headers["Permissions-Policy"] = "geolocation=(), microphone=(), camera=()"
                 # Severs `window.opener` for any cross-origin page this app

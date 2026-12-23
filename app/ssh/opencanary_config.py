@@ -444,6 +444,15 @@ def build_write_command(config: dict[str, Any]) -> str:
     temp file next to the real one and renames it into place (root-owned,
     0644, so the read fallback and `app.ssh.facts` can still read it).
     """
+    # OpenCanary starts its TCP banner module only with this overall switch
+    # on, whatever the numbered banners below it say.
+    banners = [
+        bool(value)
+        for key, value in config.items()
+        if key.startswith("tcpbanner_") and key.endswith(".enabled") and key.count(".") == 1
+    ]
+    if banners:
+        config = {**config, "tcpbanner.enabled": any(banners)}
     payload = json.dumps(config, indent=4)
     config_marker = "HONEYPOTSHELF_OPENCANARY_CONFIG"
     config_dir = shlex.quote(posixpath.dirname(OPENCANARY_CONFIG_PATH))

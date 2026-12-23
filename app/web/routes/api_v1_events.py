@@ -10,11 +10,7 @@ true; it didn't exist before.
 
 from __future__ import annotations
 
-import csv
-import io
-import json
 import uuid
-from datetime import UTC, datetime
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
@@ -39,7 +35,7 @@ from app.services.event_search import (
 from app.services.event_severity import severity_of
 from app.services.opencanary_logtypes import logtype_label
 from app.tasks import jobs as tasks
-from app.web.routes.audit import _csv_safe
+from app.web import streamed_export
 
 router = APIRouter(prefix="/api/v1/events")
 
@@ -167,10 +163,8 @@ async def export_events_api(
     include_ignored: bool = False,
     format: str = "csv",
 ) -> Response:
-    """Every matching event, oldest first, as CSV or JSON — no pagination
-    (same tradeoff `app/web/routes/audit.py`'s export makes: fine for an
-    infrequent, filtered, script-triggered export; could be slow
-    unfiltered on a very active fleet)."""
+    """Every matching event, oldest first, as CSV or JSON. Streamed, so its
+    size does not matter."""
     filters = EventFilters(
         honeypot_id=honeypot_id,
         event_type=event_type,
@@ -192,28 +186,14 @@ async def export_response(
 ) -> Response:
     """The export itself — shared with the web Events page's export
     links, which pass the filters of the page they are on."""
-    query = apply_filters(select(HoneypotEvent), user, filters)
-    result = await db.execute(query.order_by(HoneypotEvent.occurred_at.asc()))
-    events = list(result.scalars().all())
-
-    timestamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
-    rows = [_event_to_export_row(e) for e in events]
-
-    if format == "json":
-        return Response(
-            content=json.dumps(rows, indent=2),
-            media_type="application/json",
-            headers={"Content-Disposition": f'attachment; filename="events-{timestamp}.json"'},
-        )
-
-    buffer = io.StringIO()
-    writer = csv.DictWriter(buffer, fieldnames=_EXPORT_FIELDS)
-    writer.writeheader()
-    writer.writerows({k: _csv_safe(v) for k, v in row.items()} for row in rows)
-    return Response(
-        content=buffer.getvalue(),
-        media_type="text/csv",
-        headers={"Content-Disposition": f'attachment; filename="events-{timestamp}.csv"'},
+    return streamed_export.export_response(
+        db,
+        apply_filters(select(HoneypotEvent), user, filters),
+        keys=(HoneypotEvent.occurred_at, HoneypotEvent.id),
+        to_row=_event_to_export_row,
+        fields=_EXPORT_FIELDS,
+        name="events",
+        format=format,
     )
 
 

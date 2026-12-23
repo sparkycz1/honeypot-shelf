@@ -29,6 +29,7 @@ from app.core.security import encrypt_secret
 from app.db.models.company import Company
 from app.db.models.honeypot import Honeypot
 from app.db.models.notification_log import NotificationChannel, NotificationLog
+from app.db.models.notification_report import NotificationReport
 from app.db.models.notification_rule import (
     MAX_DEBOUNCE_MINUTES,
     MAX_MULTI_HONEYPOTS,
@@ -69,6 +70,15 @@ async def _own_rules(db: AsyncSession, user_id: uuid.UUID) -> list[NotificationR
         select(NotificationRule)
         .where(NotificationRule.user_id == user_id)
         .order_by(NotificationRule.name)
+    )
+    return list(result.scalars().all())
+
+
+async def _own_reports(db: AsyncSession, user_id: uuid.UUID) -> list[NotificationReport]:
+    result = await db.execute(
+        select(NotificationReport)
+        .where(NotificationReport.user_id == user_id)
+        .order_by(NotificationReport.name)
     )
     return list(result.scalars().all())
 
@@ -115,6 +125,8 @@ async def _render_list(
     saved: bool = False,
     test_sent: bool = False,
     test_error: str | None = None,
+    report_sent: bool = False,
+    report_error: str = "",
     errors: list[str] | None = None,
 ) -> Response:
     rules = await _own_rules(db, user.id)
@@ -144,6 +156,10 @@ async def _render_list(
             "saved": saved,
             "test_sent": test_sent,
             "test_error": test_error,
+            "reports": await _own_reports(db, user.id),
+            "smtp_enabled": (await get_or_create_app_settings(db)).smtp_enabled,
+            "report_sent": report_sent,
+            "report_error": report_error,
             "errors": errors or [],
         },
     )
@@ -215,6 +231,8 @@ async def list_notification_rules(
     saved: str = "",
     test_sent: str = "",
     test_error: str = "",
+    report_sent: str = "",
+    report_error: str = "",
 ) -> Response:
     user = await db.get(User, current_user.id)
     assert user is not None
@@ -225,6 +243,8 @@ async def list_notification_rules(
         saved=bool(saved),
         test_sent=bool(test_sent),
         test_error=test_error or None,
+        report_sent=bool(report_sent),
+        report_error=report_error if report_error in ("smtp", "address", "empty") else "",
     )
 
 
@@ -243,7 +263,7 @@ def _parse_ids(form: FormData, field: str) -> tuple[list[uuid.UUID], bool]:
             ids.append(uuid.UUID(raw))
         except ValueError:
             all_valid = False
-    return ids, all_valid
+    return list(dict.fromkeys(ids)), all_valid
 
 
 def _parse_delivery(

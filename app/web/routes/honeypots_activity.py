@@ -5,9 +5,6 @@ export."""
 from __future__ import annotations
 
 import asyncio
-import csv
-import io
-import json
 import uuid
 from datetime import UTC, datetime
 from typing import Any
@@ -17,7 +14,7 @@ from typing import Any
 # would silently never match and the timeout branches below would be dead code.
 from celery.exceptions import TimeoutError as CeleryTimeoutError
 from fastapi import Depends, Form, Request, Response
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.audit import log_event
@@ -39,7 +36,7 @@ from app.services import (
 from app.services.monitoring_history import TimeWindow
 from app.services.opencanary_logtypes import localized_logtype_label, logtype_label
 from app.tasks import jobs as tasks
-from app.web.routes.audit import _csv_safe
+from app.web import streamed_export
 from app.web.routes.honeypots_common import (
     _get_honeypot_or_404,
     _get_writable_honeypot_or_404,
@@ -225,6 +222,20 @@ _ACTIVITY_EXPORT_FIELDS = (
 )
 
 
+def _activity_export_row(event: HoneypotEvent) -> dict[str, Any]:
+    return {
+        "id": str(event.id),
+        "occurred_at": event.occurred_at.isoformat(),
+        "received_at": event.received_at.isoformat(),
+        "event_type": event.event_type,
+        "event_label": logtype_label(event.event_type),
+        "src_ip": event.src_ip,
+        "src_port": event.src_port,
+        "dst_port": event.dst_port,
+        "source": event.source,
+    }
+
+
 @router.get("/{honeypot_id}/status/export")
 async def export_honeypot_activity(
     request: Request,
@@ -250,50 +261,27 @@ async def export_honeypot_activity(
         query = query.where(HoneypotEvent.occurred_at >= window.since)
         if window.until is not None:
             query = query.where(HoneypotEvent.occurred_at <= window.until)
-    result = await db.execute(query.order_by(HoneypotEvent.occurred_at.asc()))
-    events = list(result.scalars().all())
+    # Ends where the history ended when it was asked for, so that the audited
+    # number is the number of rows.
+    query = query.where(HoneypotEvent.received_at <= datetime.now(UTC))
+    count = (await db.execute(select(func.count()).select_from(query.subquery()))).scalar_one()
 
     await log_event(
         db,
         request=request,
         action="honeypot.activity_export",
-        summary=f'Exported {len(events)} activity event(s) for "{honeypot.name}" as {format}',
+        summary=f'Exported {count} activity event(s) for "{honeypot.name}" as {format}',
         target_type="honeypot",
         target_id=honeypot.id,
         target_label=honeypot.name,
-        details={"count": len(events), "format": format, "range_key": range_key},
+        details={"count": count, "format": format, "range_key": range_key},
     )
-
-    timestamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
-    rows = [
-        {
-            "id": str(e.id),
-            "occurred_at": e.occurred_at.isoformat(),
-            "received_at": e.received_at.isoformat(),
-            "event_type": e.event_type,
-            "event_label": logtype_label(e.event_type),
-            "src_ip": e.src_ip,
-            "src_port": e.src_port,
-            "dst_port": e.dst_port,
-            "source": e.source,
-        }
-        for e in events
-    ]
-
-    filename_base = f"{honeypot.name}-activity-{timestamp}"
-    if format == "json":
-        return Response(
-            content=json.dumps(rows, indent=2),
-            media_type="application/json",
-            headers={"Content-Disposition": f'attachment; filename="{filename_base}.json"'},
-        )
-
-    buffer = io.StringIO()
-    writer = csv.DictWriter(buffer, fieldnames=_ACTIVITY_EXPORT_FIELDS)
-    writer.writeheader()
-    writer.writerows({k: _csv_safe(v) for k, v in row.items()} for row in rows)
-    return Response(
-        content=buffer.getvalue(),
-        media_type="text/csv",
-        headers={"Content-Disposition": f'attachment; filename="{filename_base}.csv"'},
+    return streamed_export.export_response(
+        db,
+        query,
+        keys=(HoneypotEvent.occurred_at, HoneypotEvent.id),
+        to_row=_activity_export_row,
+        fields=_ACTIVITY_EXPORT_FIELDS,
+        name=f"{honeypot.name}-activity",
+        format=format,
     )

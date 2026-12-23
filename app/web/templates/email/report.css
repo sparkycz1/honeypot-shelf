@@ -1,0 +1,21 @@
+
+body { margin: 0; padding: 0; background: #f2f4f7; color: #1c2430; font-family: "Segoe UI", Roboto, Helvetica, Arial, sans-serif; font-size: 15px; line-height: 1.5; }
+.page { max-width: 680px; margin: 0 auto; padding: 24px 16px; }
+.card { background: #ffffff; border: 1px solid #dde2e9; border-radius: 8px; padding: 20px 24px; margin: 0 0 16px; }
+.warn { border-left: 4px solid #b54708; }
+h1 { font-size: 22px; line-height: 1.3; margin: 0 0 4px; }
+h2 { font-size: 16px; margin: 0 0 12px; }
+p { margin: 0 0 8px; }
+ul { margin: 0; padding: 0 0 0 20px; }
+table { width: 100%; border-collapse: collapse; }
+th { text-align: left; font-size: 13px; font-weight: 600; color: #55606f; padding: 4px 8px 4px 0; border-bottom: 1px solid #dde2e9; }
+td { padding: 6px 8px 6px 0; border-bottom: 1px solid #eef1f5; vertical-align: top; }
+.num { text-align: right; padding-right: 0; padding-left: 8px; white-space: nowrap; }
+.muted { color: #55606f; font-size: 13px; }
+.totals td { border: 0; width: 25%; }
+.total { font-size: 24px; font-weight: 600; line-height: 1.2; }
+.days td { padding: 2px 8px 2px 0; border: 0; vertical-align: middle; white-space: nowrap; }
+.bars { width: 100%; }
+.bars table { width: 100%; }
+.bars td { padding: 0; height: 12px; line-height: 12px; font-size: 1px; }
+.bar { background: #2f6fde; border-radius: 2px; }

@@ -89,7 +89,10 @@
   {% if opencanary_config is not none %}
     <section class="panel">
       <h2>{{ t(request, 'honeypots.config.opencanary_heading') }}</h2>
-      <p class="hint">{{ t(request, 'honeypots.config.opencanary_hint') }}</p>
+      <p class="hint">
+        {{ t(request, 'honeypots.config.opencanary_hint') }}
+        <a href="/opencanary-templates?honeypot={{ honeypot.id }}">{{ t(request, 'canary_templates.use_link') }}</a>
+      </p>
 
       {% if saved %}
         <div class="alert alert-ok"><p>{{ t(request, 'honeypots.config.saved') }}</p></div>

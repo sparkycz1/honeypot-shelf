@@ -32,6 +32,7 @@ def send_email(
     to_address: str,
     subject: str,
     body: str,
+    html: str | None = None,
     high_priority: bool = False,
 ) -> None:
     """Synchronous SMTP send (stdlib `smtplib`) — always run this via
@@ -61,6 +62,8 @@ def send_email(
         message["Importance"] = "high"
         message["X-Priority"] = "1"
     message.set_content(body)
+    if html is not None:
+        message.add_alternative(html, subtype="html")
 
     connect: type[smtplib.SMTP] = (
         smtplib.SMTP_SSL if app_settings.smtp_encryption == SmtpEncryption.SSL_TLS else smtplib.SMTP

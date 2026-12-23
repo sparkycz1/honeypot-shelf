@@ -353,10 +353,12 @@ async def _deliver(
     is_test: bool = False,
     token: str | None = None,
     high_priority: bool = False,
-) -> None:
+    html: str | None = None,
+) -> str | None:
     """Send one notification through `channel` and log the outcome —
     the single choke point every public `notify_*`/`send_test_notification`
-    function in this module funnels through."""
+    function in this module funnels through. Returns why it failed, or
+    None. `html` is an e-mail's formatted version of `body`."""
     error: str | None = None
     success = False
     if channel.value in push_channels.PUSH_CHANNELS:
@@ -381,7 +383,7 @@ async def _deliver(
             error=error,
             is_test=is_test,
         )
-        return
+        return error
     try:
         if channel == NotificationChannel.WEBHOOK:
             await asyncio.to_thread(send_webhook, target, webhook_payload)
@@ -392,6 +394,7 @@ async def _deliver(
                 to_address=target,
                 subject=subject,
                 body=body,
+                html=html,
                 high_priority=high_priority,
             )
         success = True
@@ -419,6 +422,34 @@ async def _deliver(
         success=success,
         error=error,
         is_test=is_test,
+    )
+    return error
+
+
+async def deliver_report(
+    app_settings: AppSettings,
+    db: AsyncSession,
+    *,
+    user_id: Any,
+    to_address: str,
+    subject: str,
+    body: str,
+    html: str,
+) -> str | None:
+    """One regular report (`app.services.reports`) to one address, in the
+    owner's send history like every notification. Why it failed, or None."""
+    return await _deliver(
+        app_settings,
+        db,
+        user_id=user_id,
+        honeypot=None,
+        kind=NotificationKind.REPORT,
+        channel=NotificationChannel.EMAIL,
+        target=to_address,
+        subject=subject,
+        body=body,
+        html=html,
+        webhook_payload={},
     )
 
 

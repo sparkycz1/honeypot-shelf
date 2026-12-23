@@ -1,0 +1,118 @@
+{% extends "base.html" %}
+
+{% set title = t(request, "notifications.reports.edit_title", name=report.name) if report else t(request, "notifications.reports.add") %}
+{% block title %}{{ title }} — Honeypot Shelf{% endblock %}
+
+{% block content %}
+  <div class="page-header">
+    <h1>{{ title }}</h1>
+    <div class="page-header-actions">
+      <a href="/account/notifications">{{ t(request, "notifications.edit.back") }}</a>
+    </div>
+  </div>
+
+  {% if errors %}
+    <div class="alert alert-error">
+      {% for error in errors %}<p>{{ message_text(request, error) }}</p>{% endfor %}
+    </div>
+  {% endif %}
+
+  <section class="panel">
+    <form method="post" class="form form-wide" autocomplete="off"
+          action="/account/notifications/reports{{ '/' ~ report.id ~ '/edit' if report else '' }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+
+      <label for="report-name">{{ t(request, "notifications.rule.name_label") }}</label>
+      <input type="text" id="report-name" name="name" maxlength="255" required value="{{ form.name or '' }}"
+             placeholder="{{ t(request, 'notifications.reports.name_placeholder') }}">
+
+      <label class="checkbox-row">
+        <input type="checkbox" name="is_enabled" {% if form.is_enabled %}checked{% endif %}>
+        {{ t(request, "notifications.reports.enabled") }}
+      </label>
+
+      <label for="report-scope">{{ t(request, "notifications.reports.covers") }}</label>
+      <select id="report-scope" name="scope"
+              data-toggle-hidden-map='{"all": "report-all-hint", "company": "report-companies", "honeypot": "report-honeypots"}'>
+        <option value="all" {% if form.scope not in ('company', 'honeypot') %}selected{% endif %}>{{ t(request, "notifications.reports.scope_all") }}</option>
+        <option value="company" {% if form.scope == 'company' %}selected{% endif %}>{{ t(request, "notifications.rule.scope_company") }}</option>
+        <option value="honeypot" {% if form.scope == 'honeypot' %}selected{% endif %}>{{ t(request, "notifications.rule.scope_honeypot") }}</option>
+      </select>
+      <p class="hint" id="report-all-hint" {{ 'hidden' if form.scope in ('company', 'honeypot') else '' }}>{{ t(request, "notifications.reports.scope_all_hint") }}</p>
+      <fieldset id="report-companies" {{ '' if form.scope == 'company' else 'hidden' }}>
+        <legend>{{ t(request, "notifications.rule.company_label") }}</legend>
+        {% for company in companies %}
+          <label class="checkbox-row">
+            <input type="checkbox" name="company_ids" value="{{ company.id }}" {% if company.id | string in form.company_ids %}checked{% endif %}>
+            {{ company.name }}
+          </label>
+        {% endfor %}
+      </fieldset>
+      <fieldset id="report-honeypots" {{ '' if form.scope == 'honeypot' else 'hidden' }}>
+        <legend>{{ t(request, "notifications.rule.honeypot_label") }}</legend>
+        {% for honeypot in honeypots %}
+          <label class="checkbox-row">
+            <input type="checkbox" name="honeypot_ids" value="{{ honeypot.id }}" {% if honeypot.id | string in form.honeypot_ids %}checked{% endif %}>
+            {{ honeypot.name }}
+          </label>
+        {% endfor %}
+      </fieldset>
+
+      <label for="report-frequency">{{ t(request, "notifications.reports.when") }}</label>
+      <select id="report-frequency" name="frequency"
+              data-toggle-hidden-map='{"weekly": "report-weekday-field", "monthly": "report-day-field"}'>
+        <option value="weekly" {% if form.frequency == 'weekly' %}selected{% endif %}>{{ t(request, "notifications.reports.weekly") }}</option>
+        <option value="monthly" {% if form.frequency != 'weekly' %}selected{% endif %}>{{ t(request, "notifications.reports.monthly") }}</option>
+      </select>
+      <div id="report-weekday-field" {{ '' if form.frequency == 'weekly' else 'hidden' }}>
+        <label for="report-weekday">{{ t(request, "notifications.reports.weekday_label") }}</label>
+        <select id="report-weekday" name="weekday">
+          {% for n in range(7) %}
+            <option value="{{ n }}" {% if form.weekday == n | string %}selected{% endif %}>{{ t(request, "notifications.reports.weekday." ~ n) }}</option>
+          {% endfor %}
+        </select>
+        <p class="hint">{{ t(request, "notifications.reports.weekly_hint") }}</p>
+      </div>
+      <div id="report-day-field" {{ 'hidden' if form.frequency == 'weekly' else '' }}>
+        <label for="report-day">{{ t(request, "notifications.reports.day_label") }}</label>
+        <input type="number" id="report-day" name="day_of_month" min="1" max="31" class="input-narrow" value="{{ form.day_of_month or '1' }}">
+        <p class="hint">{{ t(request, "notifications.reports.monthly_hint") }}</p>
+      </div>
+      <label for="report-hour">{{ t(request, "notifications.reports.hour_label") }}</label>
+      <select id="report-hour" name="hour">
+        {% for n in range(24) %}
+          <option value="{{ n }}" {% if form.hour == n | string %}selected{% endif %}>{{ "%02d:00" | format(n) }}</option>
+        {% endfor %}
+      </select>
+      <label for="report-timezone">{{ t(request, "scheduling.form.timezone") }}</label>
+      <select id="report-timezone" name="timezone">
+        {% for name in timezones %}
+          <option value="{{ name }}" {% if name == form.timezone %}selected{% endif %}>{{ name }}</option>
+        {% endfor %}
+      </select>
+
+      <label for="report-recipients">{{ t(request, "notifications.reports.recipients") }}</label>
+      <input type="text" id="report-recipients" name="recipients" value="{{ form.recipients or '' }}"
+             placeholder="{{ user.email or t(request, 'notifications.email.placeholder') }}">
+      <p class="hint">{{ t(request, "notifications.reports.recipients_hint") }}</p>
+
+      <fieldset>
+        <legend>{{ t(request, "notifications.reports.sections") }}</legend>
+        {% for section in all_sections %}
+          <label class="checkbox-row">
+            <input type="checkbox" name="sections" value="{{ section }}" {% if section in form.sections %}checked{% endif %}>
+            {{ t(request, "report.section." ~ section) }}
+          </label>
+        {% endfor %}
+        <p class="hint">{{ t(request, "notifications.reports.sections_hint") }}</p>
+      </fieldset>
+
+      <label class="checkbox-row">
+        <input type="checkbox" name="skip_if_quiet" {% if form.skip_if_quiet %}checked{% endif %}>
+        {{ t(request, "notifications.reports.skip_if_quiet") }}
+      </label>
+
+      <button type="submit" class="button">{{ t(request, "common.save") }}</button>
+    </form>
+  </section>
+{% endblock %}

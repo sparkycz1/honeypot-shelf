@@ -13,10 +13,10 @@ from app.db.models.company import Company
 from app.db.models.honeypot import Honeypot
 from app.db.models.notification_rule import NotificationRule, NotificationScope
 from app.db.models.notification_rule_state import NotificationRuleState
-from app.db.models.user import AuthProvider, User
+from app.db.models.user import AccessLevel, AuthProvider, User
 from app.ssh.reachability import ReachabilityResult
 from app.tasks.jobs import _ping_all_honeypots
-from tests.conftest import create_company
+from tests.conftest import _memberships_for, create_company
 
 
 async def _setup_honeypot_and_rule(
@@ -51,6 +51,7 @@ async def _setup_honeypot_and_rule(
             auth_provider=AuthProvider.LOCAL,
             is_active=True,
             email="subscriber@example.com",
+            memberships=_memberships_for(company.id, AccessLevel.READ),
         )
         db.add(user)
         await db.flush()

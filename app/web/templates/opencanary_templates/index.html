@@ -1,0 +1,61 @@
+{% extends "base.html" %}
+
+{% block title %}{{ t(request, "canary_templates.title") }} — Honeypot Shelf{% endblock %}
+
+{% block content %}
+  <div class="page-header">
+    <h1>{{ t(request, "canary_templates.title") }}</h1>
+    <a class="button button-secondary" href="/honeypots">{{ t(request, "batches.back_to_honeypots") }}</a>
+  </div>
+  <p class="hint">{{ t(request, "canary_templates.intro") }}</p>
+
+  {% if errors %}
+    <div class="alert alert-error">{% for error in errors %}<p>{{ message_text(request, error) }}</p>{% endfor %}</div>
+  {% endif %}
+  {% if started %}
+    <div class="alert alert-ok"><p>{{ t(request, "canary_templates.started", count=started) }}</p></div>
+  {% endif %}
+  {% if skipped %}
+    <div class="alert alert-warn"><p>{{ t(request, "canary_templates.skipped", count=skipped) }}</p></div>
+  {% endif %}
+
+  <section class="panel">
+    <form method="post" action="/opencanary-templates" class="form form-wide" autocomplete="off"
+          data-confirm="{{ t(request, 'canary_templates.confirm') }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <fieldset>
+        <legend>{{ t(request, "canary_templates.choose") }}</legend>
+        {% for template in opencanary_templates %}
+          <label class="checkbox-row">
+            <input type="radio" name="template" value="{{ template.key }}" required {% if template.key == template_key %}checked{% endif %}>
+            <span>
+              <strong>{{ t(request, "canary_templates.name." ~ template.key) }}</strong><br>
+              {% for key, port in template.shown_services %}
+                <span class="badge">{{ t(request, "honeypots.config.module." ~ key) }}{% if port %} · {{ port }}{% endif %}</span>
+              {% endfor %}
+            </span>
+          </label>
+        {% endfor %}
+        <p class="hint">{{ t(request, "canary_templates.what_changes") }}</p>
+      </fieldset>
+
+      <fieldset>
+        <legend>{{ t(request, "notifications.rule.honeypot_label") }}</legend>
+        {% for honeypot in honeypots %}
+          <label class="checkbox-row">
+            <input type="checkbox" name="honeypot_ids" value="{{ honeypot.id }}" {% if honeypot.id | string in chosen %}checked{% endif %}>
+            <span>{{ honeypot.name }} <span class="hint">{{ honeypot.companies | map(attribute="name") | join(", ") }}</span></span>
+          </label>
+        {% else %}
+          <p class="hint">{{ t(request, "canary_templates.no_honeypots") }}</p>
+        {% endfor %}
+      </fieldset>
+      <button type="submit" class="button" {% if not honeypots %}disabled{% endif %}>{{ t(request, "canary_templates.apply") }}</button>
+    </form>
+  </section>
+
+  <section class="panel">
+    <h2>{{ t(request, "canary_templates.recent") }}</h2>
+    {% include "opencanary_templates/_deployments.html" %}
+  </section>
+{% endblock %}

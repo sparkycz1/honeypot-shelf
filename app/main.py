@@ -42,6 +42,8 @@ from app.web.routes import (
     api_v1_honeypot_tabs,
     api_v1_initialize,
     api_v1_maintenance,
+    api_v1_metrics,
+    api_v1_notification_reports,
     api_v1_notifications,
     api_v1_scheduling,
     api_v1_search,
@@ -63,7 +65,9 @@ from app.web.routes import (
     live_ws,
     logs_ws,
     maintenance,
+    notification_reports,
     notifications,
+    opencanary_templates,
     scheduling,
     search,
     terminal_recordings,
@@ -291,6 +295,7 @@ def create_app() -> FastAPI:
     app.include_router(api_v1_scheduling.router)
     app.include_router(api_v1_maintenance.router)
     app.include_router(api_v1_notifications.router)
+    app.include_router(api_v1_notification_reports.router)
     app.include_router(api_v1_honeypot_tabs.router)
     app.include_router(api_v1_company_links.router)
     app.include_router(api_v1_initialize.router)
@@ -303,10 +308,14 @@ def create_app() -> FastAPI:
     app.include_router(api_v1_events.router)
     app.include_router(blocklist.api_router)
     app.include_router(api_v1_search.router)
+    app.include_router(api_v1_metrics.router)
+    app.include_router(opencanary_templates.api_router)
     app.include_router(api_v1_account.router)
     app.include_router(users.router)
     app.include_router(impersonation.router)
+    app.include_router(opencanary_templates.router)
     app.include_router(notifications.router)
+    app.include_router(notification_reports.router)
     app.include_router(settings_routes.router)
     app.include_router(theme.router)
     # No HTTP dependency here — WebSocket connections never go through

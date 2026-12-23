@@ -27,8 +27,10 @@ from app.db.models.initialize_run import InitializeRun
 from app.db.models.mac_vendor import MacVendor
 from app.db.models.maintenance_window import MaintenanceWindow, maintenance_window_honeypots
 from app.db.models.notification_log import NotificationChannel, NotificationKind, NotificationLog
+from app.db.models.notification_report import NotificationReport
 from app.db.models.notification_rule import NotificationRule, NotificationScope
 from app.db.models.notification_rule_state import NotificationRuleState
+from app.db.models.opencanary_deployment import OpenCanaryDeployment
 from app.db.models.pending_honeypot import PendingHoneypot
 from app.db.models.saved_honeypot_view import SavedHoneypotView
 from app.db.models.saved_log_view import SavedLogView
@@ -68,9 +70,11 @@ __all__ = [
     "NotificationChannel",
     "NotificationKind",
     "NotificationLog",
+    "NotificationReport",
     "NotificationRule",
     "NotificationRuleState",
     "NotificationScope",
+    "OpenCanaryDeployment",
     "PendingHoneypot",
     "SSHIdentity",
     "SavedHoneypotView",

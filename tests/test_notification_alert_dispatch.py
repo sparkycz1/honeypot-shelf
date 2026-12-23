@@ -9,10 +9,10 @@ from app.core.app_settings import get_or_create_app_settings
 from app.db.models.company import Company
 from app.db.models.honeypot import Honeypot
 from app.db.models.notification_rule import NotificationRule, NotificationScope
-from app.db.models.user import AuthProvider, User
+from app.db.models.user import AccessLevel, AuthProvider, User
 from app.ssh.canary_activity import LogPollResult
 from app.tasks.jobs import _poll_honeypot_canary_log
-from tests.conftest import create_company
+from tests.conftest import _memberships_for, create_company
 
 
 async def _setup(db_session_factory, *, smtp_enabled: bool = True):
@@ -30,12 +30,14 @@ async def _setup(db_session_factory, *, smtp_enabled: bool = True):
             auth_provider=AuthProvider.LOCAL,
             is_active=True,
             email="subscribed@example.com",
+            memberships=_memberships_for(company.id, AccessLevel.READ),
         )
         unsubscribed_user = User(
             username="unsubscribed-user",
             auth_provider=AuthProvider.LOCAL,
             is_active=True,
             email="unsubscribed@example.com",
+            memberships=_memberships_for(company.id, AccessLevel.READ),
         )
         db.add_all([subscribed_user, unsubscribed_user])
         await db.flush()
@@ -180,6 +182,7 @@ async def test_company_scoped_rule_matches_a_honeypot_in_that_company(
         user = User(
             username="company-watcher", auth_provider=AuthProvider.LOCAL, is_active=True,
             email="watcher@example.com",
+            memberships=_memberships_for(company.id, AccessLevel.READ),
         )
         db.add(user)
         await db.flush()
@@ -240,6 +243,7 @@ async def test_honeypot_scoped_rule_covering_multiple_honeypots_matches_either(
             auth_provider=AuthProvider.LOCAL,
             is_active=True,
             email="watcher2@example.com",
+            memberships=_memberships_for(company.id, AccessLevel.READ),
         )
         db.add(user)
         await db.flush()
