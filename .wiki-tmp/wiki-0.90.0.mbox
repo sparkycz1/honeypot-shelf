@@ -1,0 +1,355 @@
+From 1991eac5b16b7291172a8a3682845b5a6e37fb48 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Wed, 23 Dec 2026 11:04:48 +0000
+Subject: [PATCH] 0.90.0: Attackers, blocklist, unusual activity, provider
+ database, clickable map
+
+---
+ Architecture.md         |   5 ++
+ Authentication-RBAC.md  |   3 +-
+ Configuration.md        |   2 +-
+ Events-and-Attackers.md | 121 ++++++++++++++++++++++++++++++++++++++++
+ Home.md                 |  11 +++-
+ Honeypot-Management.md  |  11 ++++
+ Notifications.md        |  23 +++++++-
+ REST-API.md             |  22 +++++++-
+ _Sidebar.md             |   1 +
+ 9 files changed, 190 insertions(+), 9 deletions(-)
+ create mode 100644 Events-and-Attackers.md
+
+diff --git a/Architecture.md b/Architecture.md
+index da6f56b..dd174f4 100644
+--- a/Architecture.md
++++ b/Architecture.md
+@@ -183,6 +183,11 @@ project's own wiki for the exhaustive version. Specifically:
+   browser marks as started by another site or subdomain
+   (`Sec-Fetch-Site`) is refused with a 403. `/api/` is exempt: it needs a
+   bearer token no other site can make a browser send.
++- **The blocklist feed** (`/api/blocklist/<token>.txt`) is opened by a
++  256-bit token in its address, of which only the hash is stored. It is
++  outside the sign-in network allowlist, limited on wrong tokens, and
++  `app.core.logging` hides the token in uvicorn's access log. What may be
++  on it: [The blocklist](Events-and-Attackers#-the-blocklist).
+ - **Open terminals and followed logs** re-check the account every 30
+   seconds and close once it is signed out, deactivated or may no longer
+   write to that honeypot. The session's idle timeout closes them too,
+diff --git a/Authentication-RBAC.md b/Authentication-RBAC.md
+index 0914b86..46998bc 100644
+--- a/Authentication-RBAC.md
++++ b/Authentication-RBAC.md
+@@ -118,7 +118,8 @@ Superadmins set, on Settings → Security:
+ - **Allow access only from these networks** — IPs/CIDRs, one per line;
+   empty = from anywhere. Enforced before any session lookup on the web UI,
+   the REST API and every WebSocket (terminal, Initialize, live updates);
+-  `/healthz`, `/api/inform` (honeypot self-registration) and static assets
++  `/healthz`, `/api/inform` (honeypot self-registration), a company's
++  [blocklist](Events-and-Attackers#-the-blocklist) and static assets
+   stay reachable. A list that excludes the address saving it is refused,
+   so you can't lock yourself out. The client address is the one
+   `ProxyHeadersMiddleware` resolves — behind a reverse proxy, set
+diff --git a/Configuration.md b/Configuration.md
+index 0ddf385..d85aa2f 100644
+--- a/Configuration.md
++++ b/Configuration.md
+@@ -109,7 +109,7 @@ Administration → **Settings**, superadmin only. Every change is audited.
+ | **Checks & retention** | How often honeypots are pinged, polled for events, sampled and refreshed, timeouts and concurrency — and how long events, audit entries, trends, update runs, monitoring samples and notification history are kept |
+ | **Security** | Sign-in policy (session lifetime, inactivity, required second factor, confirming before sensitive actions, lockout, network allowlist), verifying the audit log's hash chain, opt-in terminal session recording |
+ | **Integrations** | Syslog for the audit log, LDAP, OIDC single sign-on, SMTP for email notifications, the MAC-address manufacturer list |
+-| **GeoIP** | Download address(es) of a MaxMind-format database for the [Map](Honeypot-Management#-geoip-and-the-map-page) |
++| **GeoIP** | Download address(es) of a MaxMind-format database for the [Map](Honeypot-Management#-geoip-and-the-map-page), and optionally one of network providers |
+ | **VPN** | NetBird or WireGuard for reaching honeypots behind NAT |
+ | **Backup & restore** | Automatic encrypted backups, a backup on demand, restore |
+ | **Update** | Installed and newest version, one-click upgrade — see [Updating](Installation#updating) |
+diff --git a/Events-and-Attackers.md b/Events-and-Attackers.md
+new file mode 100644
+index 0000000..32a18ec
+--- /dev/null
++++ b/Events-and-Attackers.md
+@@ -0,0 +1,121 @@
++# 📋 Events, attackers and the blocklist
++
++*Every knock on the door, who keeps knocking, and how to stop them at the firewall.*
++
++Nav bar → **Events**. Four tabs: Events, Attackers, Blocklist and
++[Ignored sources](Honeypot-Management#-ignored-sources-expected-visitors-that-should-not-raise-alerts).
++Everyone sees only the honeypots of their own companies.
++
++## 🎨 What the colours mean
++
++| Colour | Meaning |
++|---|---|
++| 🔴 Red | **From inside the network.** Nobody inside has a reason to touch a honeypot, so look at these first |
++| 🟡 Yellow | **A login attempt, or a service was used** (SSH, FTP, a database, a file share, ...) |
++| ⚪ None | **A scan or a bare connection** |
++
++The meaning also shows when you point at a type, and in the API as
++`severity` (`internal`, `login`, `scan`). It is worked out from the type
++and the address (`app.services.event_severity`), never stored.
++
++## 📋 Events
++
++<p align="center">
++  <img src="https://raw.githubusercontent.com/sparkycz1/honeypot-shelf/main/docs/screenshots/events.png" alt="The Events page" width="90%">
++</p>
++
++Quick ranges cover the last hour, 24 hours, 7 days, 30 days or all time; a
++typed *From* or *To* wins over them. Filter by company, honeypot, type,
++address and country. Links from the [Map](Honeypot-Management#-geoip-and-the-map-page)
++and from Attackers also narrow it to a city or a provider. The export
++holds what the filters show.
++
++## 🎯 Attackers
++
++<p align="center">
++  <img src="https://raw.githubusercontent.com/sparkycz1/honeypot-shelf/main/docs/screenshots/attackers.png" alt="The Attackers page" width="90%">
++</p>
++
++One row per address: where it comes from, what it did, how many events,
++honeypots and companies it reached, first and last seen.
++
++- **On several honeypots** and **At several companies** pick out the ones
++  that work through a list instead of passing by. With a company selected,
++  the second one still counts every company you may see.
++- **Providers** below the table names the networks most events came from.
++  It needs the [provider database](Honeypot-Management#-geoip-and-the-map-page).
++- Country and provider are those of the address's newest event.
++
++## 🧱 The blocklist
++
++<p align="center">
++  <img src="https://raw.githubusercontent.com/sparkycz1/honeypot-shelf/main/docs/screenshots/blocklist.png" alt="The Blocklist page" width="90%">
++</p>
++
++A plain text list, one address per line, that a company's firewall
++downloads by itself. **Off by default.**
++
++1. Someone with write access to the company switches it on and sets the
++   numbers: how many events, on how many honeypots, within how many days
++   (5 events, 1 honeypot, 7 days to begin with).
++2. **Create the address** shows the secret download address **once**. Making a
++   new one stops the old one.
++3. Enter it in the firewall as an external block list (FortiGate *External
++   Block List*, OPNsense *URL Table* alias, pfSense *URL Table*, MikroTik
++   by script).
++
++```mermaid
++flowchart LR
++    E["Events of the company's honeypots"] --> N{"Enough events, on enough<br/>honeypots, recently?"}
++    N -->|no| X["Not listed"]
++    N -->|yes| S{"Internal, ignored<br/>or a honeypot?"}
++    S -->|yes| X
++    S -->|no| L["On the list"] --> F["Firewall downloads it"]
++```
++
++**Never on it**
++
++- internal and other non-public addresses;
++- [ignored sources](Honeypot-Management#-ignored-sources-expected-visitors-that-should-not-raise-alerts), the company's own and the global ones;
++- the addresses the app reaches honeypots at;
++- unless you tick *Count port scans and single-packet services too*: addresses known only from port scans and
++  one-packet services (TFTP, NTP, SNMP, SIP, LLMNR).
++
++> [!WARNING]
++> The sender of a scan can be forged. With that box ticked, somebody
++> could get your bank or your DNS server blocked by scanning you in its
++> name.
++
++> [!TIP]
++> Honeypots that reach the internet through another public address than the
++> one the app manages them at: add that address to the ignored sources.
++
++An address leaves the list by itself once it no longer meets the numbers.
++The list holds at most 100,000 addresses, the most recent first.
++
++### Sharing between companies
++
++A superadmin can switch on sharing (off by default). Every list then also
++carries addresses that reach the same numbers across all honeypots. The
++list and its preview say *that* an address was seen elsewhere, never at
++which company.
++
++### Security of the address
++
++The address holds a 256-bit token; the database keeps only its hash and the
++server's access log hides it. It works from anywhere, including outside the
++[networks allowed to sign in](Authentication-RBAC), because a customer's
++firewall is not one of them, and it opens nothing but the list. Wrong
++tokens are limited to 30 per 5 minutes and address. If you run a reverse
++proxy with an access log, treat that log as secret.
++
++## 🔔 Being told
++
++[Notification rules](Notifications#-unusual-activity) can warn about an
++attack from inside, a sudden wave of events, and one address on several
++honeypots.
++
++## 🌐 In the API
++
++`/api/v1/events`, `/events/attackers`, `/events/providers` and
++`/blocklists`: see [REST API](REST-API#-events).
+diff --git a/Home.md b/Home.md
+index cfb1cdb..5961a0b 100644
+--- a/Home.md
++++ b/Home.md
+@@ -72,9 +72,11 @@ flowchart LR
+ |---|---|
+ | 📊 **Dashboard** | Honeypots reporting or silent, SSH reachable, pending updates, events per day and per alert type — each account arranges its own |
+ | 🍯 **Honeypots** | Overview, monitoring charts, activity, history, updates with rollback, browser SSH terminal, logs, OpenCanary module editor, MAC address, watched files, hardware and warranties, compare two, bulk actions, tags, saved views, CSV/JSON export |
+-| 📋 **Events** | Every alert across the fleet with filters and export; *ignored sources* for expected visitors |
+-| 🗺️ **Map** | Where attacks come from, on a zoomable world map (GeoIP) |
+-| 🔔 **Notifications** | Self-service rules: email, webhook, ntfy, Gotify, Telegram, Discord, Pushover, Mattermost, Slack, Teams |
++| 📋 **Events** | Every alert across the fleet, coloured by how serious it is, with filters and export; *ignored sources* for expected visitors |
++| 🎯 **Attackers** | [One row per address](Events-and-Attackers#-attackers): what it did, on how many honeypots and companies, from which provider |
++| 🧱 **Blocklist** | [A list of attackers](Events-and-Attackers#-the-blocklist) a company's firewall downloads by itself; off by default |
++| 🗺️ **Map** | Where attacks come from, on a zoomable world map (GeoIP); click a dot to see its events |
++| 🔔 **Notifications** | Self-service rules, including [unusual activity](Notifications#-unusual-activity): email, webhook, ntfy, Gotify, Telegram, Discord, Pushover, Mattermost, Slack, Teams |
+ | 🌱 **Initialize** | Provision a fresh device into a honeypot, live |
+ | ⏱️ **Scheduling** | Cron tasks per time zone, maintenance windows, a calendar |
+ | 🏢 **Companies** | Each company's honeypots, users and syslog target |
+@@ -109,6 +111,9 @@ flowchart LR
+ - **Impersonate**: a superadmin can sign in as a non-superadmin account
+   for support, with safeguards and a full audit trail — see
+   [Authentication & RBAC](Authentication-RBAC#impersonate-a-superadmin-signing-in-as-another-account).
++- **The blocklist is off by default** and covers a company's own
++  honeypots. Only a superadmin can switch on sharing addresses between
++  companies, and a company's name never goes with them.
+ - **GeoIP happens once, at write time, for public addresses only**, from
+   a MaxMind-format database the app downloads itself (never bundled).
+   Internal addresses show as *internal network*.
+diff --git a/Honeypot-Management.md b/Honeypot-Management.md
+index b517189..38e069d 100644
+--- a/Honeypot-Management.md
++++ b/Honeypot-Management.md
+@@ -579,6 +579,17 @@ in-memory check, not a database round trip, at the price of a freshly
+ downloaded database taking up to an hour to be picked up by an
+ already-running `web`/`worker` process.
+ 
++**The provider database** is optional: a second download address on the same
++tab (GeoLite2-ASN or a compatible `.mmdb`) adds which network an address
++belongs to, stored with each new event (`src_asn`, `src_as_name`) and shown
++on [Attackers](Events-and-Attackers#-attackers) and on events. The two
++databases are downloaded independently, so one failing never holds up the
++other. Removing the address deletes the downloaded database.
++
++**On the Map, a dot or a country opens its events.** Pick a range (30 days
++unless you choose another) and, with more than one company, a company. A
++drag that starts on a dot moves the map and does not open anything.
++
+ **The Map page** (company-scoped exactly like the Dashboard) plots
+ every located event on a real (if label-free) world coastline — traced
+ once, offline, from Natural Earth's public-domain land outline, not a
+diff --git a/Notifications.md b/Notifications.md
+index 2a2361e..e79bf7c 100644
+--- a/Notifications.md
++++ b/Notifications.md
+@@ -21,7 +21,8 @@ the actual wording last:
+    kind first, then check as many as apply. A superadmin can pick any
+    company/honeypot; anyone else only ones they already have access to
+    — checked server-side, not just by what the picker offers.
+-2. **Why** — which of the three events fire it, each independently:
++2. **Why** — which events fire it, each independently (more of them in the
++   sections below):
+    - **New alert** — every newly ingested OpenCanary event.
+    - **Becomes unavailable** — continuously unreachable for at least
+      *this rule's own* threshold (minutes).
+@@ -126,6 +127,26 @@ announced once per rule and recorded end date, so a renewed warranty is
+ announced again when its own time comes, and only to rule owners who
+ may write the honeypot.
+ 
++## 🚨 Unusual activity
++
++Three more switches, all off by default, looked at every two minutes
++(`app.services.unusual_events`):
++
++| Event | Sent when |
++| --- | --- |
++| An attack from inside the network | an internal address touched a honeypot. Sent with **high priority** in email, ntfy, Gotify and Pushover; a webhook gets `"priority": "high"` |
++| Far more events than usual | a honeypot had at least 50 events in the last hour and five times its usual number for an hour, measured over up to a week. It needs a day of history first |
++| One address on several honeypots | an address reached at least the number of honeypots you set (3 by default) within a day. Only honeypots of *this rule* count, so a rule never hints at another company's |
++
++- **Told once.** The same news comes again only after a day of quiet.
++  Everything new in one look goes into one message per honeypot.
++- Events from ignored sources never count.
++- They are security signals: only a [maintenance window](#-maintenance-windows)
++  with *Also mute new-alert notifications* mutes them. An attack that is
++  still going on after the window is announced then.
++- An address on several honeypots is muted only when all of them are in
++  such a window.
++
+ ## 📱 Push and chat channels
+ 
+ Each is a single HTTPS request built by
+diff --git a/REST-API.md b/REST-API.md
+index 6d698c7..1f850cd 100644
+--- a/REST-API.md
++++ b/REST-API.md
+@@ -197,13 +197,20 @@ curl -X PATCH -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/js
+ 
+ | Method | Path | What it does |
+ |---|---|---|
+-| `GET` | `/api/v1/events` | Events, newest first, 50 per page (`honeypot_id`, `event_type`, `src_ip`, `country`, `since`, `until`, `include_ignored`, `page`) |
++| `GET` | `/api/v1/events` | Events, newest first, 50 per page (`honeypot_id`, `event_type`, `src_ip`, `country`, `city`, `asn`, `company_id`, `since`, `until`, `include_ignored`, `page`). Each carries `severity` (`internal`, `login`, `scan`), `country_code`, `city`, `asn` and `as_name` |
+ | `GET` | `/api/v1/events/export` | The same filters as CSV or JSON |
++| `GET` | `/api/v1/events/attackers` | One entry per source address, 50 per page: the event filters plus `sort` (`events`, `honeypots`, `last_seen`), `min_honeypots`, `min_companies` |
++| `GET` | `/api/v1/events/providers` | The ten networks most events came from (`company_id`, `since`, `until`) |
++| `GET` | `/api/v1/blocklists` | Every visible company's blocklist settings, and whether sharing is on |
++| `PUT` | `/api/v1/blocklists/{company_id}` | Set one: `enabled`, `min_events`, `min_honeypots`, `window_days`, `include_scans` |
++| `POST` | `/api/v1/blocklists/{company_id}/url` | A new secret download address, returned this once; the old one stops working |
++| `GET` | `/api/v1/blocklists/{company_id}/addresses` | What is on it now (a preview while it is off) |
++| `PUT` | `/api/v1/blocklists/sharing` | Share addresses between companies (superadmin) |
+ | `GET` | `/api/v1/events/ignored` | Ignored sources |
+ | `POST` | `/api/v1/events/ignored` | Ignore an address or network |
+ | `DELETE` | `/api/v1/events/ignored/{id}` | Stop ignoring it |
+ | `GET` | `/api/v1/dashboard/trends` | The Dashboard's daily trend numbers |
+-| `GET` | `/api/v1/dashboard/map` | The Map: located sources with coordinates and counts, top countries, busiest internal sources |
++| `GET` | `/api/v1/dashboard/map` | The Map: located sources with coordinates and counts, top countries, busiest internal sources (`range`: `1h`, `24h`, `7d`, `30d`, `all`; `company_id`) |
+ | `GET` | `/api/v1/search?q=` | The header search: honeypots, companies, tasks, rules, users |
+ 
+ ### 📅 Scheduling and maintenance windows
+@@ -247,6 +254,10 @@ companies and honeypots it can see.
+ | `POST` | `/api/v1/notifications/rules/{id}/test` | Send a test message |
+ | `GET` | `/api/v1/notifications/history` | Your last 200 sends, including muted ones |
+ 
++A rule's [unusual activity](Notifications#-unusual-activity) switches are
++`notify_on_internal_source`, `notify_on_event_spike` and
++`notify_on_multi_honeypot` (with `multi_honeypot_count`).
++
+ A channel token (Telegram, Pushover, ...) is write-only: responses only
+ say `has_channel_token`, and leaving it out of an edit keeps it.
+ 
+@@ -276,7 +287,7 @@ say `has_channel_token`, and leaving it out of an edit keeps it.
+ | `GET` / `PATCH` | `/api/v1/settings/checks` | Timeouts and background-check intervals |
+ | `GET` / `PATCH` | `/api/v1/settings/retention` | How long each kind of history is kept (`null` = forever) |
+ | `GET` / `PATCH` | `/api/v1/settings/sign-in-policy` | Session length, inactivity, lockout, required second factor, confirming before sensitive actions; `GET` also lists the accounts without a second factor. The allowed networks are read-only (`/api/v1/settings`) |
+-| `GET` / `PUT` | `/api/v1/settings/geoip` | GeoIP source; the URLs are write-only |
++| `GET` / `PUT` | `/api/v1/settings/geoip` | GeoIP source and the provider database (`asn_url`, `""` removes it); the URLs are write-only |
+ | `POST` | `/api/v1/settings/geoip/refresh` | Download the database now |
+ | `GET` / `PUT` | `/api/v1/settings/mac-vendors` | MAC manufacturer list source |
+ | `POST` | `/api/v1/settings/mac-vendors/refresh` | Download the list now |
+@@ -287,6 +298,11 @@ say `has_channel_token`, and leaving it out of an edit keeps it.
+ | `POST` | `/api/v1/backup/auto/run` | Make an automatic backup now |
+ | `GET` / `DELETE` | `/api/v1/backup/auto/files/{name}` | Download or delete a stored backup |
+ 
++> [!NOTE]
++> `GET /api/blocklist/<token>.txt` is the one address under `/api/` that
++> takes no bearer token: [firewalls](Events-and-Attackers#-the-blocklist)
++> download the list from it, and the token is in the address.
++
+ ## 📡 Self-registration: `POST /api/inform`
+ 
+ A honeypot that isn't known yet can announce itself, so nobody has to
+diff --git a/_Sidebar.md b/_Sidebar.md
+index e64b778..4855c53 100644
+--- a/_Sidebar.md
++++ b/_Sidebar.md
+@@ -9,6 +9,7 @@
+ 
+ **Use it**
+ - 🍯 [Honeypot Management](Honeypot-Management)
++- 📋 [Events, attackers, blocklist](Events-and-Attackers)
+ - 🌱 [Initialize](Honeypot-Initialize)
+ - 🔔 [Notifications](Notifications)
+ - ⏱️ [Scheduling](Scheduling)
+-- 
+2.43.0
+
