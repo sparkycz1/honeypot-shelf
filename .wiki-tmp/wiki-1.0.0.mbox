@@ -1,0 +1,213 @@
+From c2dd3217340cac2e09e0bba6e53c1a44b38f7a3e Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Wed, 23 Dec 2026 13:23:13 +0000
+Subject: [PATCH] 1.0.0: screen sizes, many honeypots, shared honeypots, new
+ screenshots
+
+---
+ Architecture.md        | 35 +++++++++++++++++++++++++++++++++++
+ Development.md         | 21 ++++++++++++++++++---
+ Home.md                |  8 +++++++-
+ Honeypot-Management.md | 19 ++++++++++++++-----
+ REST-API.md            |  4 ++--
+ 5 files changed, 76 insertions(+), 11 deletions(-)
+
+diff --git a/Architecture.md b/Architecture.md
+index 9f8af17..315c7b4 100644
+--- a/Architecture.md
++++ b/Architecture.md
+@@ -250,6 +250,41 @@ roles.
+   Swagger UI on `/api`, a third-party page with its own structure.
+ - Checked with axe-core over every page in both themes (2026-12).
+ 
++### 📱 Screen sizes
++
++One layout, checked from 320 px wide phones to 4K, 21:9 and a half of a
++16:9 screen (8:9), in both languages:
++
++| Width | What changes |
++|---|---|
++| up to 640 px | Every table with more than two columns becomes cards: `table-cards.js` copies each column's name into the cells' `data-label`, CSS does the rest. Filters stand two to a row, tabs scroll sideways |
++| up to 900 px | The honeypot list becomes cards; a wide table scrolls inside its own frame, never the page |
++| up to 1140 px | The menu folds behind ☰ |
++| from 2200 px | Charts stand three to a row; pages grow with the screen up to 1600 px (2400 px for wide ones) |
++| 4K (3000 × 1700 and up) | Everything is a quarter larger |
++
++The browser test opens every page at nine sizes and fails when anything
++sticks out (`_assert_fits` in `e2e/test_pages.py`).
++
++<table>
++  <tr>
++    <td width="33%"><img src="https://raw.githubusercontent.com/sparkycz1/honeypot-shelf/main/docs/screenshots/phone-dashboard.png" alt="Dashboard on a phone"></td>
++    <td width="33%"><img src="https://raw.githubusercontent.com/sparkycz1/honeypot-shelf/main/docs/screenshots/phone-honeypots.png" alt="Honeypot list on a phone"></td>
++    <td width="33%"><img src="https://raw.githubusercontent.com/sparkycz1/honeypot-shelf/main/docs/screenshots/phone-events.png" alt="Events on a phone"></td>
++  </tr>
++</table>
++
++### ⚡ Many honeypots
++
++A page over many honeypots reads only what it shows
++([`app/db/honeypot_columns.py`](https://github.com/sparkycz1/honeypot-shelf/blob/main/app/db/honeypot_columns.py)):
++`without_details()` leaves out the inventories (disks, packages, ...),
++`names_only()` is for pickers, `honeypot_of(...)` for events and packages.
++Reading something left out raises at once. Companies never load their
++honeypots unless asked to. `tests/test_page_budgets.py` opens the pages
++with 300 honeypots and fails when one makes more queries or parses more
++stored JSON than its budget.
++
+ ### Secrets at rest
+ 
+ Every `*_encrypted` column is **AES-256-GCM** — a fresh random nonce
+diff --git a/Development.md b/Development.md
+index b6b059d..6d49d59 100644
+--- a/Development.md
++++ b/Development.md
+@@ -97,7 +97,10 @@ see. It also tries a few interactions that need the page's scripts (the
+   set (no Postgres/Redis/Celery; tasks a page waits for return a canned
+   result). `python -m e2e.serve` also works on its own for looking at a
+   change by hand; it prints a `SESSION_TOKEN` for the `session` cookie.
+-- A new page: add its path to `PAGES` in `e2e/test_pages.py`.
++- Every page is also opened at nine screen sizes, from a phone to 4K, and
++  fails when something sticks out of the page.
++- A new page: add its path to `PAGES` in `e2e/test_pages.py`, and one that
++  lists many honeypots to `BUDGETS` in `tests/test_page_budgets.py`.
+ 
+ ## Screenshots
+ 
+@@ -115,7 +118,8 @@ uv run python -m e2e.screenshots
+ 
+ `CHROMIUM_PATH=/path/to/chrome` uses a browser already on the machine.
+ Retake them when a page visibly changes, and commit the PNGs with the
+-change; a new page worth showing goes into `PAGES` in that script.
++change; a new page worth showing goes into `PAGES` in that script
++(`LIGHT_PAGES` and `PHONE_PAGES` for the light theme and a phone).
+ 
+ ## Files shared with debcontrol
+ 
+@@ -192,7 +196,13 @@ retention purge goes through `jobs._delete_in_batches` (oldest first,
+ 3. If it's a mutation, wrap it with CSRF (`Depends(verify_csrf)` on the
+    route, or the router-level `dependencies=[...]` if every route on it
+    mutates) and call `app.audit.log_event(...)` after the commit.
+-4. Add the equivalent i18n keys to **every** `app/i18n/locales/*.json`
++4. Load honeypots for a list with `without_details()` or `names_only()`
++   ([why](Architecture#-many-honeypots)), and name a honeypot's companies
++   only through `app.auth.scope.companies_shown(user, honeypot)`.
++5. Put `{honeypot_id}` or `{company_id}` in the address where it applies:
++   `tests/test_foreign_company_routes.py` then tries the route as an
++   account of another company by itself, and expects a 404.
++6. Add the equivalent i18n keys to **every** `app/i18n/locales/*.json`
+    file if the page has user-facing strings going through `t()`.
+ 
+ ## Working with htmx 4
+@@ -235,6 +245,11 @@ an oversight, not a feature — see `app/i18n/__init__.py`'s docstring).
+ is the form for 0 and for five or more: "1 firma", "3 firmy", "5 firem".
+ Never write "honeypot(s)" or "událost(í)".
+ 
++**Country names** come from the GeoIP database in English. A locale file
++may translate them in its `countries` section (by two-letter code);
++templates call `country_name(request, code, name)`. The API and the audit
++log keep English.
++
+ **Czech texts** use formal address (vykání), Czech names for every page
+ and tab (Přehled, Nastavení, Inicializace, …), and "událost" for an
+ OpenCanary event — not "event" or "alert"; "upozornění" is a
+diff --git a/Home.md b/Home.md
+index 86ac0db..8bc3b02 100644
+--- a/Home.md
++++ b/Home.md
+@@ -64,7 +64,9 @@ flowchart LR
+   answering; *OpenCanary reporting* is the honeypot software itself
+   alive.
+ - **Company scoping everywhere.** A user sees only the companies they
+-  belong to — on every page, in every export, in the API.
++  belong to — on every page, in every export, in the API. A honeypot
++  shared by two companies doesn't tell either about the other.
++- **On any screen**, from a phone to 4K, dark or light.
+ 
+ ## ✨ What's in the box
+ 
+@@ -90,6 +92,10 @@ flowchart LR
+     <td width="50%"><img src="https://raw.githubusercontent.com/sparkycz1/honeypot-shelf/main/docs/screenshots/honeypot-activity.png" alt="Activity tab"><br><sub><b>Activity</b> — what one honeypot caught</sub></td>
+     <td width="50%"><img src="https://raw.githubusercontent.com/sparkycz1/honeypot-shelf/main/docs/screenshots/map.png" alt="Map"><br><sub><b>Map</b> — where it came from</sub></td>
+   </tr>
++  <tr>
++    <td width="50%"><img src="https://raw.githubusercontent.com/sparkycz1/honeypot-shelf/main/docs/screenshots/dashboard-light.png" alt="Dashboard in the light theme"><br><sub><b>Light theme</b>, or whatever the system is set to</sub></td>
++    <td width="50%"><img src="https://raw.githubusercontent.com/sparkycz1/honeypot-shelf/main/docs/screenshots/attackers.png" alt="Attackers"><br><sub><b>Attackers</b> — who was behind it</sub></td>
++  </tr>
+ </table>
+ 
+ ## 🔒 Settled product decisions
+diff --git a/Honeypot-Management.md b/Honeypot-Management.md
+index 9d5cfbe..21cca9c 100644
+--- a/Honeypot-Management.md
++++ b/Honeypot-Management.md
+@@ -428,7 +428,8 @@ limit).
+ - **Inventory export** (`/honeypots/inventory.csv`) is a read-only report
+   of every honeypot matching the list's current search, tags and status — unlike
+   `/honeypots/config/export`, which is the structural import/export
+-  round trip. Audited as `honeypot.inventory_export`.
++  round trip (importing is for superadmins: it creates companies and
++  honeypots). Audited as `honeypot.inventory_export`.
+ - **Whose tags are offered**: the filter and the suggestions list only
+   tags on honeypots you can see; another company's tag names stay hidden.
+ - **Bulk tags**: `POST /honeypots/bulk/tags/add` and `/remove` from the bar
+@@ -454,6 +455,11 @@ limit).
+ - **`CompanySnapshot`** — one row per company per day, backing the
+   Dashboard's trend charts.
+ 
++> [!NOTE]
++> **Sharing a honeypot doesn't introduce the companies to each other.** An
++> account sees, on pages, in exports and over the API, only those of a
++> honeypot's companies it belongs to itself (`app.auth.scope.companies_shown`).
++
+ A company's own page can *attach* an already-existing honeypot or
+ *grant* an already-existing user access, additively — never detaching
+ either from wherever else they already are. Deleting a `Company` only
+@@ -545,8 +551,8 @@ either one company or "every honeypot" (`company_id` NULL).
+   `AuditLogEntry`. Never a honeypot alert. See [Audit Log](Audit-Log).
+ - **Per-company** — one target per `Company`, that company's own
+   Integrations tab. An alert from a honeypot shared across companies
+-  goes to **every** one of its companies' own targets. Never an audit
+-  entry.
++  goes to **every** one of its companies' own targets, each naming only
++  the company it was sent for. Never an audit entry.
+ - **Fleet-wide** — "All honeypots" → Integrations, not backed by any
+   `Company` row. Every honeypot's alerts, **in addition to** the
+   per-company target if both are set.
+@@ -691,8 +697,11 @@ happened.
+   (`request-errors.js`). Background refreshes stay silent and try again.
+ - **The honeypot list's bulk bar** shows once a row is ticked
+   (`bulk-select.js`, `data-bulk-bar`), with Restart / Shut down / Delete
+-  set apart. Under 760 px the table becomes one card per honeypot — CSS
+-  only, from each cell's `data-label`.
++  set apart. Up to 900 px wide the table becomes one card per honeypot.
++- **On a phone every wide table turns into cards**, each value under its
++  column's name, and filters stand two to a row. On a 4K or ultrawide
++  screen the pages use the extra width, and text grows on 4K. See
++  [Architecture](Architecture#-screen-sizes).
+ 
+ - **Time range on Monitoring and Activity.** Five presets ending now, plus
+   **Custom range** (From/To in the app's time zone). Dragging across any
+diff --git a/REST-API.md b/REST-API.md
+index ac905b0..06f8c59 100644
+--- a/REST-API.md
++++ b/REST-API.md
+@@ -102,13 +102,13 @@ curl -H "$AUTH" -H "Content-Type: application/json" -X POST "$API/maintenance-wi
+ | `GET` | `/api/v1/honeypots` | List honeypots you may see (`?tag=`, `&tag_mode=and`; `?status=` one of `problem`, `reporting`, `silent`, `unreachable`, `updates`, `security`, `reboot`, the last three only among honeypots you may write; anything else gets 422) |
+ | `GET` | `/api/v1/attention` | [What needs attention](Honeypot-Management#-what-needs-attention): one entry per problem (`problem`, `severity`, `honeypots`), worst first |
+ | `POST` | `/api/v1/honeypots` | Add a honeypot |
+-| `GET` | `/api/v1/honeypots/{id}` | One honeypot: facts, status, hardware, disk forecast |
++| `GET` | `/api/v1/honeypots/{id}` | One honeypot: facts, status, hardware, disk forecast. `companies` lists only those you belong to (since 1.0.0, in lists, events and exports too) |
+ | `PUT` | `/api/v1/honeypots/{id}` | Edit it |
+ | `DELETE` | `/api/v1/honeypots/{id}` | Delete it |
+ | `GET` | `/api/v1/honeypots/compare?a=&b=` | What differs between two honeypots |
+ | `GET` | `/api/v1/honeypots/package-search?q=` | Which honeypots have a package installed (`pkg_source`: apt, flatpak, snap) |
+ | `GET` | `/api/v1/honeypots/config/export` | Export honeypots (structure only, no secrets) |
+-| `POST` | `/api/v1/honeypots/config/import` | Import that export |
++| `POST` | `/api/v1/honeypots/config/import` | Import that export *(superadmin, since 1.0.0: it creates companies and honeypots)* |
+ | `GET` | `/api/v1/honeypots/pending` | Honeypots waiting for review after [self-registration](#-self-registration-post-apiinform). Needs write access: a read-only account or token gets 403 (since 0.88.0) |
+ | `POST` | `/api/v1/honeypots/pending/{id}/dismiss` | Dismiss one |
+ | `GET` | `/api/v1/honeypots/{id}/timeline` | The History tab: notes, update runs, outages, audited actions |
+-- 
+2.43.0
+
