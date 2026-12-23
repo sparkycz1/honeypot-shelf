@@ -17,7 +17,7 @@
   <form method="get" class="search-form">
     <input type="search" name="q" value="{{ q }}"
            placeholder="{{ t(request, 'audit.list.search_placeholder') }}">
-    <select name="outcome">
+    <select name="outcome" aria-label="{{ t(request, 'audit.list.any_outcome') }}">
       <option value="" {% if not outcome %}selected{% endif %}>{{ t(request, "audit.list.any_outcome") }}</option>
       {% for o in outcomes %}
         <option value="{{ o.value }}" {% if outcome == o.value %}selected{% endif %}>
@@ -47,7 +47,7 @@
     id="audit-content"
     hx-get="/audit/panel?q={{ q | urlencode }}&outcome={{ outcome | urlencode }}&target_type={{ target_type | urlencode }}&target_id={{ target_id | urlencode }}&page={{ page }}"
     hx-trigger="every 30s, live-audit from:body throttle:5s"
-    hx-swap="innerHTML"
+    hx-swap="innerMorph"
     data-quiet-swap
   >
     {% include "partials/_audit_content.html" %}

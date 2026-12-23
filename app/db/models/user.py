@@ -95,6 +95,9 @@ class User(Base):
     # a locale *code* (e.g. "en", "cs"). `None` means "use the default"
     # (English). See app/i18n/__init__.py.
     locale: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    # Colour theme: "dark", "light" or "system" (follow the OS); None means
+    # the `theme` cookie's choice, else dark (`app.services.ui_theme`).
+    theme: Mapped[str | None] = mapped_column(String(8), nullable=True)
     # This account's own Dashboard: `{"order": [...], "hidden": [...]}` of
     # section keys, read through `app.services.dashboard_layout.resolve`.
     # None = the default order with everything shown.

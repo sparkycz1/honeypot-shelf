@@ -61,7 +61,7 @@
   <section class="panel">
     <h2>{{ t(request, "compare.facts") }}</h2>
     <table class="data-table">
-      <thead><tr><th></th><th>{{ cmp.a.name }}</th><th>{{ cmp.b.name }}</th></tr></thead>
+      <thead><tr><td></td><th>{{ cmp.a.name }}</th><th>{{ cmp.b.name }}</th></tr></thead>
       <tbody>
         {% for row in cmp.facts %}
           <tr class="{{ 'compare-differs' if row.differs else '' }}">

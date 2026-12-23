@@ -44,7 +44,7 @@
 
   <div class="monitoring-grid">
     <section class="chart-card">
-      <header class="chart-card-header"><div><h3 class="chart-card-title">{{ t(request, "events.source.honeypots") }}</h3></div></header>
+      <header class="chart-card-header"><div><h2 class="chart-card-title">{{ t(request, "events.source.honeypots") }}</h2></div></header>
       <div class="monitoring-table-wrap">
         <table class="data-table">
           <thead><tr><th>{{ t(request, "events.column.honeypot") }}</th><th>{{ t(request, "events.source.count") }}</th></tr></thead>
@@ -60,7 +60,7 @@
       </div>
     </section>
     <section class="chart-card">
-      <header class="chart-card-header"><div><h3 class="chart-card-title">{{ t(request, "events.source.types") }}</h3></div></header>
+      <header class="chart-card-header"><div><h2 class="chart-card-title">{{ t(request, "events.source.types") }}</h2></div></header>
       <div class="monitoring-table-wrap">
         <table class="data-table">
           <thead><tr><th>{{ t(request, "events.column.type") }}</th><th>{{ t(request, "events.source.count") }}</th></tr></thead>
@@ -80,7 +80,7 @@
   <section class="chart-card chart-card-wide monitoring-section">
     <header class="chart-card-header">
       <div>
-        <h3 class="chart-card-title">{{ t(request, "events.source.credentials") }}</h3>
+        <h2 class="chart-card-title">{{ t(request, "events.source.credentials") }}</h2>
         <p class="chart-card-subtitle">{{ t(request, "events.source.credentials_hint") }}{% if source.sampled %} {{ t(request, "events.source.sampled") }}{% endif %}</p>
       </div>
     </header>
@@ -105,7 +105,7 @@
   </section>
 
   <section class="chart-card chart-card-wide monitoring-section">
-    <header class="chart-card-header"><div><h3 class="chart-card-title">{{ t(request, "events.source.recent") }}</h3></div></header>
+    <header class="chart-card-header"><div><h2 class="chart-card-title">{{ t(request, "events.source.recent") }}</h2></div></header>
     <div class="monitoring-table-wrap">
       <table class="data-table">
         <thead>

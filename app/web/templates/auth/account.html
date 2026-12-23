@@ -71,6 +71,22 @@
     </form>
   </section>
 
+  <section class="panel" id="theme">
+    <h2>{{ t(request, "account.theme.heading") }}</h2>
+    <form method="post" action="/theme" class="form" autocomplete="off">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <input type="hidden" name="next" value="/account">
+      <label for="theme-choice">{{ t(request, "account.theme.label") }}</label>
+      <select id="theme-choice" name="theme">
+        {% for value in ('dark', 'light', 'system') %}
+          <option value="{{ value }}" {% if ui_theme(request) == value %}selected{% endif %}>{{ t(request, "account.theme." ~ value) }}</option>
+        {% endfor %}
+      </select>
+      <p class="hint">{{ t(request, "account.theme.help") }}</p>
+      <button type="submit" class="button">{{ t(request, "common.save") }}</button>
+    </form>
+  </section>
+
   {% if user.auth_provider.value == 'local' %}
     <section class="panel">
       <h2>{{ t(request, "account.password.heading") }}</h2>
@@ -133,7 +149,7 @@
               <th>{{ t(request, "account.passkeys.column_type") }}</th>
               <th>{{ t(request, "account.passkeys.column_added") }}</th>
               <th>{{ t(request, "account.passkeys.column_last_used") }}</th>
-              <th></th>
+              <th><span class="sr-only">{{ t(request, "common.actions") }}</span></th>
             </tr>
           </thead>
           <tbody>
@@ -199,7 +215,7 @@
             <th>{{ t(request, "account.api_tokens.column_created") }}</th>
             <th>{{ t(request, "account.api_tokens.column_last_used") }}</th>
             <th>{{ t(request, "account.api_tokens.column_expires") }}</th>
-            <th></th>
+            <th><span class="sr-only">{{ t(request, "common.actions") }}</span></th>
           </tr>
         </thead>
         <tbody>

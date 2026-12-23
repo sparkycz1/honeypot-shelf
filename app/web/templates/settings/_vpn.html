@@ -69,7 +69,7 @@
     <div
       hx-get="/settings/netbird/log"
       hx-trigger="every 10s, live-vpn from:body"
-      hx-swap="innerHTML"
+      hx-swap="innerMorph"
     >
       {% include "partials/netbird_log.html" %}
     </div>
@@ -123,7 +123,7 @@
     <div
       hx-get="/settings/wireguard/log"
       hx-trigger="every 10s, live-vpn from:body"
-      hx-swap="innerHTML"
+      hx-swap="innerMorph"
     >
       {% include "partials/wireguard_log.html" %}
     </div>

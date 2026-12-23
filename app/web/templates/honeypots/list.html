@@ -6,21 +6,17 @@
 {% block main_class %}container-wide{% endblock %}
 
 {% from "partials/acknowledgement.html" import ack_badge with context %}
-{% from "partials/_liveness.html" import liveness_badges %}
+{# A honeypot that is fine gets a quiet dot; a badge always means
+   something to look at (`app.services.attention`). Updates have a column
+   of their own. #}
 {% macro status_badge(request, honeypot) %}
-  {{ liveness_badges(request, honeypot) }}
-  {% if honeypot.host_key_changed_fingerprint %}
-    <span class="badge badge-error" title="{{ t(request, 'honeypots.host_key_changed.badge_hint') }}">{{ t(request, 'honeypots.host_key_changed.badge') }}</span>
-  {% endif %}
-  {{ ack_badge(request, honeypot) }}
-{% endmacro %}
-
-{% macro host_key_badge(request, honeypot) %}
-  {% if honeypot.host_key_fingerprint %}
-    <span class="badge badge-ok">{{ t(request, 'honeypots.list.host_key_pinned') }}</span>
+  {% set problems = problems_of(honeypot, writable=false) %}
+  {% for problem in problems %}
+    <span class="badge badge-{{ problem.severity }}">{{ t(request, "attention.short." ~ problem.key) }}</span>
   {% else %}
-    <span class="badge badge-warn">{{ t(request, 'honeypots.list.host_key_unconfirmed') }}</span>
-  {% endif %}
+    <span class="status-ok"><span class="status-dot status-dot-ok" aria-hidden="true"></span> {{ t(request, "attention.ok") }}</span>
+  {% endfor %}
+  {{ ack_badge(request, honeypot) }}
 {% endmacro %}
 
 {% macro usage_bar(label, percent) %}
@@ -82,7 +78,7 @@
             <th>{{ t(request, 'honeypots.pending.hostname') }}</th>
             <th>{{ t(request, 'honeypots.pending.os') }}</th>
             <th>{{ t(request, 'honeypots.pending.seen') }}</th>
-            <th></th>
+            <th><span class="sr-only">{{ t(request, "common.actions") }}</span></th>
           </tr>
         </thead>
         <tbody>
@@ -141,12 +137,13 @@
     </div>
   </div>
 
-  {% if q or tag %}
+  {% if q or tag or status %}
     <form method="post" action="/honeypots/views" class="inline-form stack-gap">
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
       <input type="hidden" name="q" value="{{ q }}">
       {% for t_val in tag %}<input type="hidden" name="tag" value="{{ t_val }}">{% endfor %}
       <input type="hidden" name="tag_mode" value="{{ tag_mode }}">
+      <input type="hidden" name="status" value="{{ status }}">
       <input type="text" name="name" class="inline-text-input"
              placeholder="{{ t(request, 'honeypots.save_view.placeholder') }}" maxlength="100" required>
       <button type="submit" class="button button-secondary">{{ t(request, 'honeypots.save_view.submit') }}</button>
@@ -181,7 +178,7 @@
            the interpolation happens before this `| safe` marks the
            surrounding template text as pre-escaped. #}
         <p>{{ t(request, 'honeypots.empty.no_match', query=q | e) | safe }}</p>
-      {% elif tag %}
+      {% elif tag or status %}
         <p>{{ t(request, 'honeypots.empty.no_filter_match') }}</p>
       {% else %}
         <p>{{ t(request, 'honeypots.empty.none_yet') }}</p>
@@ -232,7 +229,6 @@
               <div class="honeypot-card-badges">
                 {{ status_badge(request, honeypot) }}
                 {% include "partials/honeypot_update_status_cell.html" %}
-                {{ host_key_badge(request, honeypot) }}
               </div>
               {% set sample = latest_monitoring.get(honeypot.id) %}
               {% if sample %}
@@ -266,8 +262,7 @@
               <th>{{ t(request, 'honeypots.table.company') }}</th>
               <th>{{ t(request, 'honeypots.table.status') }}</th>
               {% if request.state.user.can_write() %}<th>{{ t(request, 'honeypots.table.updates') }}</th>{% endif %}
-              <th>{{ t(request, 'honeypots.table.host_key') }}</th>
-              <th></th>
+              <th><span class="sr-only">{{ t(request, "common.actions") }}</span></th>
             </tr>
           </thead>
           <tbody>
@@ -297,7 +292,6 @@
                 </td>
                 <td>{{ status_badge(request, honeypot) }}</td>
                 {% if request.state.user.can_write() %}<td>{% include "partials/honeypot_update_status_cell.html" %}</td>{% endif %}
-                <td class="col-optional col-card">{{ host_key_badge(request, honeypot) }}</td>
                 <td class="col-optional"><a href="/honeypots/{{ honeypot.id }}">{{ t(request, 'honeypots.table.details') }}</a></td>
               </tr>
             {% endfor %}
@@ -354,7 +348,7 @@
     </form>
 
     {% if page > 1 or has_more %}
-      {% set tag_qs %}{% for t_val in tag %}&tag={{ t_val | urlencode }}{% endfor %}{% if tag_mode == 'and' and tag | length > 1 %}&tag_mode=and{% endif %}{% endset %}
+      {% set tag_qs %}{% for t_val in tag %}&tag={{ t_val | urlencode }}{% endfor %}{% if tag_mode == 'and' and tag | length > 1 %}&tag_mode=and{% endif %}{% if status %}&status={{ status }}{% endif %}{% endset %}
       <div class="page-header-actions">
         {% if page > 1 %}
           <a class="button button-secondary" href="/honeypots?q={{ q | urlencode }}{{ tag_qs }}&page={{ page - 1 }}">

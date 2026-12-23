@@ -10,6 +10,7 @@
 </head>
 <body class="auth-body">
   <main class="auth-page">
+    <h1 class="sr-only">{{ t(request, "login.submit") }}</h1>
     <span class="brand">
       {% set logo = branding_logo_url() %}
       {% if logo %}

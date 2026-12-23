@@ -92,6 +92,7 @@ from app.schemas.honeypot import HoneypotCreate, HoneypotUpdate
 from app.schemas.honeypot_config import HoneypotConfigExport
 from app.services import (
     acknowledgements,
+    attention,
     hardware_inventory,
     honeypot_compare,
     honeypot_timeline,
@@ -362,11 +363,34 @@ async def list_honeypots_api(
     user: User = Depends(get_api_token_user),
     tag: list[str] = Query(default=[]),
     tag_mode: str = "or",
+    status_: str = Query("", alias="status"),
 ) -> list[dict[str, object]]:
+    """`status` keeps only some: `problem`, `reporting`, `silent`,
+    `unreachable`, `updates`, `security` or `reboot` (the last three only
+    among honeypots the account may write)."""
     query = honeypots_visible_to(user)
     query = apply_tag_filter(query, tag, tag_mode if tag_mode == "and" else "or")
+    if status_:
+        wanted = attention.status_filter(status_)
+        if wanted is None:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Unknown status."
+            )
+        query = query.where(attention.matches_status(user, wanted))
     result = await db.execute(query)
     return [_honeypot_for(user, m) for m in result.scalars().all()]
+
+
+@router.get("/attention", dependencies=[_view_honeypots])
+async def attention_api(
+    db: AsyncSession = Depends(get_db), user: User = Depends(get_api_token_user)
+) -> list[dict[str, object]]:
+    """What needs attention, worst first: one entry per problem with the
+    honeypots that have it — the Dashboard's list. Acknowledged honeypots
+    are left out; updates and reboots are listed only for honeypots the
+    account may write."""
+    honeypots = await db.execute(honeypots_visible_to(user).order_by(Honeypot.name))
+    return attention.as_dicts(attention.entries(user, honeypots.scalars().all()))
 
 
 @router.get("/honeypots/compare", dependencies=[_manage_honeypots])

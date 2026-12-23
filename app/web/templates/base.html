@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="{{ request.state.locale.code }}" data-theme="{{ 'light' if request.cookies.get('theme') == 'light' else 'dark' }}">
+<html lang="{{ request.state.locale.code }}" data-theme="{{ ui_theme(request) }}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -33,8 +33,8 @@
         <img class="brand-logo" src="/static/img/logo.png" alt="Honeypot Shelf">
       {% endif %}
     </a>
-    <input type="checkbox" id="nav-toggle" class="nav-toggle">
-    <label for="nav-toggle" class="nav-toggle-label" aria-label="{{ t(request, 'nav.toggle_navigation') }}">☰</label>
+    <input type="checkbox" id="nav-toggle" class="nav-toggle" aria-label="{{ t(request, 'nav.toggle_navigation') }}">
+    <label for="nav-toggle" class="nav-toggle-label" aria-hidden="true">☰</label>
     {% set current_user = request.state.user %}
     {% set current_path = request.url.path %}
     {# Everyday pages stay in the bar; account/instance administration
@@ -61,7 +61,7 @@
       <a href="{{ href }}" {% if is_active %}class="active" aria-current="page"{% endif %}>{{ t(request, key) }}</a>
     {% endmacro %}
     {% block nav %}
-    <nav>
+    <nav aria-label="{{ t(request, 'nav.main') }}">
       {% for href, key, shown, prefix in main_links if shown %}
         {{ nav_link(href, key, prefix) }}
       {% endfor %}
@@ -88,16 +88,17 @@
                placeholder="{{ t(request, 'search.placeholder') }}" aria-label="{{ t(request, 'search.title') }}"
                title="{{ t(request, 'search.shortcut_hint') }}">
       </form>
-      {% set current_theme = 'light' if request.cookies.get('theme') == 'light' else 'dark' %}
-      {% set next_theme_label = t(request, 'theme.dark' if current_theme == 'light' else 'theme.light') %}
+      {% set current_theme = ui_theme(request) %}
+      {% set next_theme = ui_theme_next[current_theme] %}
+      {% set next_theme_label = t(request, 'theme.' ~ next_theme) %}
       <form method="post" action="/theme" class="inline-form">
         <input type="hidden" name="csrf_token" value="{{ request.state.csrf_token }}">
         <input type="hidden" name="next" value="{{ request.url.path }}">
-        <input type="hidden" name="theme" value="{{ 'dark' if current_theme == 'light' else 'light' }}">
+        <input type="hidden" name="theme" value="{{ next_theme }}">
         <button type="submit" class="link-button theme-toggle"
                 title="{{ t(request, 'nav.switch_theme', theme=next_theme_label) }}"
                 aria-label="{{ t(request, 'nav.switch_theme', theme=next_theme_label) }}">
-          {{ '☀️' if current_theme == 'light' else '🌙' }}
+          {{ {'light': '☀️', 'dark': '🌙', 'system': '🖥️'}[current_theme] }}
         </button>
       </form>
       {% set impersonator = request.state.impersonator %}

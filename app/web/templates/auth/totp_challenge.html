@@ -19,7 +19,7 @@
       {% endif %}
     </span>
     <div class="panel">
-      <h2>{{ t(request, "auth.totp_challenge.heading") }}</h2>
+      <h1 class="auth-heading">{{ t(request, "auth.totp_challenge.heading") }}</h1>
 
       {% if error %}
         <div class="alert alert-error"><p>{{ message_text(request, error) }}</p></div>

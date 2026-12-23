@@ -20,10 +20,11 @@ def test_a_stored_layout_survives_added_and_removed_sections() -> None:
         {"order": ["recent", "gone", "overview", "recent"], "hidden": ["trend", "gone"]}
     )
 
-    # Known keys in the stored order, then every section it did not mention.
-    assert layout.order == ("recent", "overview", "companies", "trend", "types")
+    # Known keys in the stored order, then every section it did not mention;
+    # "Needs attention" is newer than most stored layouts and goes on top.
+    assert layout.order == ("attention", "recent", "overview", "companies", "trend", "types")
     assert layout.hidden == frozenset({"trend"})
-    assert "trend" not in layout.visible and layout.visible[0] == "recent"
+    assert "trend" not in layout.visible and layout.visible[:2] == ("attention", "recent")
     assert dashboard_layout.resolve(None) == dashboard_layout.DEFAULT
     assert dashboard_layout.resolve("nonsense") == dashboard_layout.DEFAULT
 
@@ -32,7 +33,7 @@ def test_moving_and_hiding() -> None:
     layout = dashboard_layout.DEFAULT
 
     moved = dashboard_layout.move(layout, "recent", up=True)
-    at_top = dashboard_layout.move(layout, "overview", up=True)
+    at_top = dashboard_layout.move(layout, "attention", up=True)
     hidden = dashboard_layout.set_hidden(moved, "companies", hidden=True)
 
     assert moved.order[-2:] == ("recent", "types")
@@ -88,7 +89,8 @@ async def test_arranging_the_dashboard(client: AsyncClient, db_session_factory: 
     async with db_session_factory() as db:
         user = (await db.execute(select(User))).scalars().first()
         assert user is not None and user.dashboard_layout is not None
-        assert user.dashboard_layout["order"][0] == "recent"
+        order = user.dashboard_layout["order"]
+        assert order.index("recent") < order.index("overview")
 
     await client.post("/dashboard/layout", data={"csrf_token": csrf, "action": "reset"})
     async with db_session_factory() as db:
@@ -109,14 +111,14 @@ async def test_dashboard_layout_api(
 
     default = (await client.get(url, headers=headers)).json()
     saved = await client.put(
-        url, headers=headers, json={"order": ["recent", "overview"], "hidden": ["trend"]}
+        url, headers=headers, json={"order": ["recent", "attention"], "hidden": ["trend"]}
     )
     bad = await client.put(url, headers=headers, json={"order": ["nope"]})
     reset = await client.put(url, headers=headers, json={})
 
     assert default["order"] == default["sections"] and default["hidden"] == []
     assert saved.status_code == 200
-    assert saved.json()["order"][:2] == ["recent", "overview"]
+    assert saved.json()["order"][:2] == ["recent", "attention"]
     assert saved.json()["hidden"] == ["trend"]
     assert bad.status_code == 422
     assert reset.json()["order"] == reset.json()["sections"]

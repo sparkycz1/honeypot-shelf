@@ -2,7 +2,7 @@
   id="netbird-status"
   hx-get="/settings/netbird/status-panel"
   hx-trigger="every 5s, live-vpn from:body"
-  hx-swap="outerHTML"
+  hx-swap="outerMorph"
   data-flash-swap
 >
   {% if netbird_status.connected %}

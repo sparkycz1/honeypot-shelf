@@ -18,6 +18,16 @@
       {% endfor %}
     </select>
   {% endif %}
+  {% if status is defined %}
+    <select name="status" aria-label="{{ t(request, 'honeypots.status_filter.label') }}">
+      <option value="">{{ t(request, 'honeypots.status_filter.all') }}</option>
+      {% for value in ('problem', 'reporting', 'silent', 'unreachable') + (('updates', 'security', 'reboot') if request.state.user.can_write() else ()) %}
+        <option value="{{ value }}" {% if status == value %}selected{% endif %}>{{ t(request, 'honeypots.status_filter.' ~ value) }}</option>
+      {% endfor %}
+    </select>
+    {% for t_val in tag %}<input type="hidden" name="tag" value="{{ t_val }}">{% endfor %}
+    {% if tag_mode == 'and' %}<input type="hidden" name="tag_mode" value="and">{% endif %}
+  {% endif %}
   <button type="submit" class="button">{{ t(request, 'honeypots.search.submit') }}</button>
-  {% if q or tag %}<a class="button button-secondary" href="{{ request.url.path }}">{{ t(request, 'honeypots.search.clear') }}</a>{% endif %}
+  {% if q or tag or status %}<a class="button button-secondary" href="{{ request.url.path }}">{{ t(request, 'honeypots.search.clear') }}</a>{% endif %}
 </form>

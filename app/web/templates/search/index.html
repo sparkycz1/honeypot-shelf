@@ -7,7 +7,7 @@
     <h1>{{ t(request, "search.title") }}</h1>
   </div>
 
-  <form method="get" action="/search" class="search-page-form" role="search">
+  <form method="get" action="/search" class="search-page-form" role="search" aria-label="{{ t(request, 'search.title') }}">
     <input type="search" name="q" value="{{ query }}" maxlength="100" autofocus
            placeholder="{{ t(request, 'search.placeholder') }}" aria-label="{{ t(request, 'search.title') }}">
     <button type="submit" class="button">{{ t(request, "search.submit") }}</button>

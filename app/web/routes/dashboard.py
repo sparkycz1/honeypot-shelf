@@ -23,7 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.auth.dependencies import get_current_user
-from app.auth.scope import visible_company_ids, writable_company_ids
+from app.auth.scope import can_write_honeypot, visible_company_ids, writable_company_ids
 from app.core.app_settings import get_or_create_app_settings
 from app.core.csrf import get_or_create_csrf_token, set_csrf_cookie, verify_csrf
 from app.db.models.company import Company
@@ -33,7 +33,7 @@ from app.db.models.honeypot_company import honeypot_companies
 from app.db.models.honeypot_event import HoneypotEvent
 from app.db.models.user import User
 from app.db.session import get_db
-from app.services import dashboard_layout
+from app.services import attention, dashboard_layout
 from app.services.canary_activity_history import load_activity_history
 from app.services.honeypot_status import is_online, offline_cutoff
 from app.services.opencanary_logtypes import localized_logtype_label
@@ -75,7 +75,7 @@ async def _build_dashboard_context(
     honeypot_query = select(Honeypot)
     if company_ids is not None:
         honeypot_query = honeypot_query.where(Honeypot.companies.any(Company.id.in_(company_ids)))
-    honeypots = (await db.execute(honeypot_query)).scalars().all()
+    honeypots = (await db.execute(honeypot_query.order_by(Honeypot.name))).scalars().all()
 
     offline_after = offline_cutoff()
     online_count = sum(1 for h in honeypots if is_online(h.last_seen_at, cutoff=offline_after))
@@ -83,8 +83,13 @@ async def _build_dashboard_context(
         "total": len(honeypots),
         "online": online_count,
         "offline": len(honeypots) - online_count,
-        # The other, independent signal: the SSH port answers.
-        "ssh_reachable": sum(1 for h in honeypots if h.is_reachable),
+        # The other, independent signal: the SSH port does not answer.
+        "ssh_unreachable": sum(1 for h in honeypots if h.is_reachable is False),
+        "security_updates": sum(
+            1
+            for h in honeypots
+            if h.security_upgradable_count and can_write_honeypot(user, h)
+        ),
     }
 
     now = datetime.now(UTC)
@@ -199,6 +204,8 @@ async def _build_dashboard_context(
         "current_user": user,
         "honeypot_stats": honeypot_stats,
         "event_stats": event_stats,
+        "attention": attention.entries(user, honeypots),
+        "attention_applies": bool(honeypots),
         "recent_events": recent_events,
         "company_count": company_count,
         "company_breakdown": company_breakdown,
@@ -227,6 +234,7 @@ async def dashboard(
     activity = context["activity"]
     # Only sections with something to show are offered for arranging.
     present = {
+        "attention": bool(context["attention_applies"]),
         "overview": True,
         "companies": bool(context["company_breakdown"]),
         "trend": bool(context["trend_timestamps"]),

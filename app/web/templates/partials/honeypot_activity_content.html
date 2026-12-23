@@ -48,12 +48,12 @@
   <div class="monitoring-grid">
     {{ chart_card(
          t(request, "honeypots.activity.overview_heading"), t(request, "honeypots.activity.card.total_hint"),
-         chart([(t(request, "honeypots.activity.events"), activity.total_counts if activity.total else [])], ts, fmt='number', time_format=tf, colors=(chart_palette[2],)),
+         chart([(t(request, "honeypots.activity.events"), activity.total_counts if activity.total else [])], ts, fmt='number', steps=true, whole=true, time_format=tf, colors=(chart_palette[2],)),
          footer=t(request, "honeypots.activity.total_in_range", count=activity.total),
          empty_text=no_data) }}
     {{ chart_card(
          t(request, "honeypots.activity.by_type_heading"), t(request, "honeypots.activity.card.by_type_hint"),
-         chart(by_type, ts, fmt='number', stacked=true, time_format=tf),
+         chart(by_type, ts, fmt='number', stacked=true, steps=true, whole=true, time_format=tf),
          filter=(by_type | length > 4), empty_text=no_data) }}
   </div>
 

@@ -3,11 +3,16 @@
 {% block title %}{{ t(request, "nav.dashboard") }} — Honeypot Shelf{% endblock %}
 
 {% block content %}
-  <h1 data-live-fleet>{{ t(request, "nav.dashboard") }}</h1>
-
-  {% if arrangeable | length > 1 %}
-  <details class="dashboard-arrange" {{ 'open' if layout_open else '' }}>
-    <summary>{{ t(request, "dashboard.arrange.summary") }}</summary>
+  <div class="page-header" data-live-fleet>
+    <h1>{{ t(request, "nav.dashboard") }}</h1>
+    {% if arrangeable | length > 1 %}
+    <details class="dashboard-arrange" {{ 'open' if layout_open else '' }}>
+      <summary class="icon-button" title="{{ t(request, 'dashboard.arrange.summary') }}" aria-label="{{ t(request, 'dashboard.arrange.summary') }}">
+        <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
+          <path d="M3 6h7M14 6h3M3 14h3M10 14h7"></path><circle cx="12" cy="6" r="2"></circle><circle cx="8" cy="14" r="2"></circle>
+        </svg>
+      </summary>
+      <div class="dashboard-arrange-body">
     <p class="hint">{{ t(request, "dashboard.arrange.hint") }}</p>
     <ol class="dashboard-arrange-list">
       {% for key in arrangeable %}
@@ -33,8 +38,10 @@
         <button type="submit" name="action" value="reset" class="button button-secondary">{{ t(request, "dashboard.arrange.reset") }}</button>
       </form>
     {% endif %}
-  </details>
-  {% endif %}
+      </div>
+    </details>
+    {% endif %}
+  </div>
 
   {# Live-refreshed the moment any honeypot's reachability changes or a new
      OpenCanary event comes in anywhere in view — see

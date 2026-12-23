@@ -63,7 +63,7 @@
       {% endif %}
       {{ chart_card(
            t(request, 'honeypots.monitoring.opencanary_service'), t(request, 'honeypots.monitoring.card.opencanary_hint'),
-           chart([('OpenCanary', history.opencanary_uptime_percent)], ts, fmt='percent', fixed_max=100, time_format=tf, colors=(chart_palette[1],)),
+           chart([('OpenCanary', history.opencanary_uptime_percent)], ts, fmt='percent', fixed_max=100, steps=true, time_format=tf, colors=(chart_palette[1],)),
            footer=canary_footer, empty_text=no_data) }}
 
       {# --- CPU --- #}
@@ -144,7 +144,7 @@
       {{ chart_card(
            t(request, 'honeypots.monitoring.availability'),
            t(request, 'honeypots.monitoring.card.availability_hint', interval=interval_text(honeypot.reachability_check_interval_seconds)),
-           chart([(t(request, 'honeypots.monitoring.uptime'), availability.uptime_percent)], ats, fmt='percent', fixed_max=100, time_format=tf, colors=(chart_palette[1],)),
+           chart([(t(request, 'honeypots.monitoring.uptime'), availability.uptime_percent)], ats, fmt='percent', fixed_max=100, steps=true, time_format=tf, colors=(chart_palette[1],)),
            footer=(t(request, 'honeypots.monitoring.status') ~ ' ' ~ (t(request, 'honeypots.monitoring.reachable') if availability.latest_reachable else t(request, 'honeypots.monitoring.unreachable')) if availability.latest_reachable is not none else none),
            empty_text=no_data) }}
       {{ chart_card(

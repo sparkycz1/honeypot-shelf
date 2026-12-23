@@ -27,20 +27,24 @@
      deeper near-black navy backdrop), amber carries every interactive
      accent — it's the only one of the four brand colors light enough to
      read as foreground against a dark background. */
-  --color-bg: #0a1929;
-  --color-surface: var(--brand-navy);
-  --color-surface-raised: #15374f;
-  --color-border: #1f4260;
-  --color-border-strong: #2c5677;
-  --color-text: #ede7d9;
-  --color-muted: #93a3ac;
-  --color-accent: var(--brand-amber);
-  --color-accent-hover: #eab97d;
-  --color-accent-contrast: var(--brand-navy);
+  --color-bg: light-dark(#f6f1e7, #0a1929);
+  --color-surface: light-dark(#ffffff, var(--brand-navy));
+  --color-surface-raised: light-dark(var(--brand-cream), #15374f);
+  --color-border: light-dark(#e3d9c3, #1f4260);
+  --color-border-strong: light-dark(#cbb998, #2c5677);
+  --color-text: light-dark(#14263a, #ede7d9);
+  --color-muted: light-dark(#505d62, #a3b1b9);
+  --color-accent: light-dark(var(--brand-navy), var(--brand-amber));
+  --color-accent-hover: light-dark(var(--brand-blue), #eab97d);
+  --color-accent-contrast: light-dark(#ffffff, var(--brand-navy));
   --color-danger: var(--brand-coral);
-  --color-danger-hover: #f07f6c;
-  --color-warn: #caa53c;
+  --color-danger-hover: light-dark(#ce5e51, #f07f6c);
+  --color-warn: light-dark(#7d4a0f, #dcb94f);
   --color-ok: var(--brand-green);
+  /* The same red and green as text: the brand tones are too pale to read
+     as words on a light background (WCAG AA wants 4.5:1). */
+  --color-danger-text: light-dark(#a93125, #f59d92);
+  --color-ok-text: light-dark(#27612f, var(--brand-green));
 
   --radius-sm: 5px;
   --radius: 8px;
@@ -54,51 +58,30 @@
   --space-6: 2rem;
   --space-7: 3rem;
 
-  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.24);
-  --shadow-md: 0 4px 16px rgba(0, 0, 0, 0.28);
+  --shadow-sm: 0 1px 2px light-dark(rgba(15, 45, 69, 0.1), rgba(0, 0, 0, 0.24));
+  --shadow-md: 0 4px 16px light-dark(rgba(15, 45, 69, 0.12), rgba(0, 0, 0, 0.28));
 
   --transition-fast: 120ms ease;
 
   color-scheme: dark;
 }
 
-/* Light theme — opt-in via the header toggle (app/web/routes/theme.py sets
-   a `theme` cookie, base.html reflects it as `data-theme` on <html>). Dark
-   (the :root block above) stays the default for a first-time visit with
-   no cookie yet. Only color tokens need overriding — every rule in this
-   file reads colors through a `--color-*` variable, except a handful of
-   deliberately theme-independent ones (white text on an accent-colored
-   button/badge, the TOTP QR code's white background, the terminal's black
-   background) which are unaffected by design. */
-:root[data-theme="light"] {
-  /* Light theme: navy flips to foreground duty (buttons/links — dark
-     enough for real contrast on a light background), cream tints the
-     background instead of a neutral grey, slate carries muted text
-     exactly as given in the palette, and amber steps back to a warm
-     "caution" warn tone rather than covering every button — a wash of
-     amber across every link/button on a light background read as too
-     much of one warm color at that scale. Hover on that navy accent is
-     the brand sheet's own blue, not an arbitrary lighter navy. */
-  --color-bg: #f6f1e7;
-  --color-surface: #ffffff;
-  --color-surface-raised: var(--brand-cream);
-  --color-border: #e3d9c3;
-  --color-border-strong: #cbb998;
-  --color-text: #14263a;
-  --color-muted: var(--brand-slate);
-  --color-accent: var(--brand-navy);
-  --color-accent-hover: var(--brand-blue);
-  --color-accent-contrast: #ffffff;
-  --color-danger: var(--brand-coral);
-  --color-danger-hover: #ce5e51;
-  --color-warn: #a66a1f;
-  --color-ok: var(--brand-green);
+/* Each colour above is `light-dark(<light>, <dark>)`: which one applies
+   follows `color-scheme`, set from the theme base.html puts in
+   `data-theme` on <html> (app/services/ui_theme.py): dark (the default),
+   light, or system (whatever the operating system prefers).
 
-  --shadow-sm: 0 1px 2px rgba(15, 45, 69, 0.1);
-  --shadow-md: 0 4px 16px rgba(15, 45, 69, 0.12);
-
-  color-scheme: light;
-}
+   Light theme: navy flips to foreground duty (buttons/links — dark enough
+   for real contrast on a light background), cream tints the background
+   instead of a neutral grey, a slightly deeper slate carries muted text
+   (the palette's own misses 4.5:1 on cream), and amber steps back to a warm "caution" warn tone rather
+   than covering every button — a wash of amber across every link/button
+   on a light background read as too much of one warm color at that scale.
+   Hover on that navy accent is the brand sheet's own blue, not an
+   arbitrary lighter navy. A few colours are theme-independent by design:
+   the TOTP QR code's white background, the terminal's black one. */
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="system"] { color-scheme: light dark; }
 
 * { box-sizing: border-box; }
 
@@ -137,6 +120,7 @@ a:hover { color: var(--color-accent-hover); }
 h1, h2, h3, h4 { font-weight: 600; line-height: 1.25; color: var(--color-text); }
 h1 { font-size: 1.6rem; margin: 0 0 var(--space-2); }
 h2 { font-size: 1.15rem; margin: 0 0 var(--space-3); }
+.auth-heading { font-size: 1.15rem; margin-bottom: var(--space-3); }
 h3 { font-size: 1rem; margin: 0 0 var(--space-2); }
 
 p { margin: 0 0 var(--space-3); }
@@ -235,9 +219,11 @@ img.brand-mark-lg { object-fit: contain; }
 }
 
 /* Checkbox-driven mobile nav toggle — no JS needed, works with the CSP here.
-   Visually hidden rather than display:none, so it stays keyboard-focusable
-   (Tab + Space toggles it) instead of dropping out of the a11y tree. */
+   On a phone it is visually hidden rather than display:none, so it stays
+   keyboard-focusable (Tab + Space toggles it); on a wide screen, where the
+   menu is always open, there is nothing to toggle and it is gone. */
 .nav-toggle {
+  display: none;
   position: absolute;
   width: 1px;
   height: 1px;
@@ -390,6 +376,7 @@ img.brand-mark-lg { object-fit: contain; }
   margin: 0;
   color: var(--color-muted);
   text-decoration: none;
+  min-height: 24px;
   cursor: pointer;
   font: inherit;
 }
@@ -406,6 +393,7 @@ img.brand-mark-lg { object-fit: contain; }
 
 @media (max-width: 820px) {
   .site-header { padding: var(--space-3) var(--space-4); gap: var(--space-3); }
+  .nav-toggle { display: block; }
   .nav-toggle-label { display: inline-flex; }
   .site-header nav {
     order: 3;
@@ -414,9 +402,10 @@ img.brand-mark-lg { object-fit: contain; }
     gap: 0;
     max-height: 0;
     overflow: hidden;
+    visibility: hidden;
     transition: max-height var(--transition-fast);
   }
-  .nav-toggle:checked ~ nav { max-height: 40rem; }
+  .nav-toggle:checked ~ nav { max-height: 40rem; visibility: visible; }
   .site-header nav a { padding: var(--space-3); border-radius: var(--radius-sm); }
   .nav-menu > summary { padding: var(--space-3); }
   .nav-menu-items {
@@ -646,8 +635,8 @@ img.brand-mark-lg { object-fit: contain; }
 }
 .button-secondary:hover { background: var(--color-surface-raised); border-color: var(--color-muted); }
 
-.button-danger { background: var(--color-danger); }
-.button-danger:hover { background: var(--color-danger-hover); }
+.button-danger { background: light-dark(var(--color-danger-text), var(--color-danger)); }
+.button-danger:hover { background: light-dark(#8f2a1f, var(--color-danger-hover)); }
 
 .button:disabled,
 .button-disabled {
@@ -844,8 +833,13 @@ img.brand-mark-lg { object-fit: contain; }
 .data-table tbody tr:nth-child(even) { background: color-mix(in srgb, var(--color-surface-raised) 40%, transparent); }
 .data-table tbody tr:hover { background: var(--color-surface-raised); }
 
-.data-table a { color: var(--color-accent); text-decoration: none; }
-.data-table a:hover { text-decoration: underline; }
+.data-table a { color: var(--color-accent); }
+/* A thin underline, so a link in a table is not told apart by colour alone. */
+.data-table a:not(.button, .badge) {
+  text-decoration-color: color-mix(in srgb, currentcolor 45%, transparent);
+  text-underline-offset: 0.2em;
+}
+.data-table a:not(.button, .badge):hover { text-decoration-color: currentcolor; }
 
 .data-table td:has(input[type="checkbox"]),
 .data-table th:has(input[type="checkbox"]) {
@@ -867,9 +861,9 @@ img.brand-mark-lg { object-fit: contain; }
   white-space: nowrap;
 }
 
-.badge-ok { background: rgba(136, 207, 147, 0.16); color: var(--color-ok); }
-.badge-warn { background: rgba(224, 171, 74, 0.16); color: var(--color-warn); }
-.badge-error { background: rgba(237, 104, 90, 0.16); color: var(--color-danger); }
+.badge-ok { background: color-mix(in srgb, var(--color-ok) 12%, transparent); color: var(--color-ok-text); }
+.badge-warn { background: color-mix(in srgb, var(--color-warn) 12%, transparent); color: var(--color-warn); }
+.badge-error { background: color-mix(in srgb, var(--color-danger) 12%, transparent); color: var(--color-danger-text); }
 
 /* A machine tag (app.db.models.machine_tag) — neutral color since a tag
    carries no ok/warn/error meaning of its own, and a link (to that tag's
@@ -908,7 +902,7 @@ img.brand-mark-lg { object-fit: contain; }
   color: var(--color-muted);
   padding: 0 0.15em;
 }
-.saved-view-chip .link-button:hover { color: var(--color-danger); }
+.saved-view-chip .link-button:hover { color: var(--color-danger-text); }
 
 /* --- Honeypot runbook (Honeypot.runbook, rendered via the `markdown`
    Jinja filter — app/web/templating.py) — the panel's own <h2>Runbook</h2>
@@ -1335,13 +1329,13 @@ img.brand-mark-lg { object-fit: contain; }
 }
 
 .alert-error { background: rgba(237, 104, 90, 0.1); border-color: rgba(237, 104, 90, 0.4); color: var(--color-text); }
-.alert-error::before { content: "✕"; color: var(--color-danger); }
+.alert-error::before { content: "✕"; color: var(--color-danger-text); }
 
 .alert-warn { background: rgba(224, 171, 74, 0.1); border-color: rgba(224, 171, 74, 0.4); color: var(--color-text); }
 .alert-warn::before { content: "!"; color: var(--color-warn); }
 
 .alert-ok { background: rgba(136, 207, 147, 0.1); border-color: rgba(136, 207, 147, 0.4); color: var(--color-text); }
-.alert-ok::before { content: "✓"; color: var(--color-ok); }
+.alert-ok::before { content: "✓"; color: var(--color-ok-text); }
 
 /* --- Dashboard stat tiles --- */
 
@@ -1362,6 +1356,12 @@ img.brand-mark-lg { object-fit: contain; }
   transition: border-color var(--transition-fast);
 }
 .stat-card:hover { border-color: var(--color-border-strong); }
+a.stat-card-link { color: var(--color-text); text-decoration: none; }
+a.stat-card-link:hover { border-color: var(--color-accent); }
+.stat-card-warn { border-color: var(--color-warn); }
+.stat-card-danger { border-color: var(--color-danger); }
+.stat-card-warn .stat-value { color: var(--color-warn); }
+.stat-card-danger .stat-value { color: var(--color-danger-text); }
 
 .stat-value { font-size: 1.85rem; font-weight: 700; line-height: 1.2; }
 .stat-label { color: var(--color-muted); font-size: 0.82rem; margin-top: var(--space-1); }
@@ -1514,7 +1514,7 @@ pre code { background: none; padding: 0; }
   user-select: none;
 }
 .log-line:hover { background: var(--color-surface-raised); }
-.log-error { color: var(--color-danger); border-left-color: var(--color-danger); background: color-mix(in srgb, var(--color-danger) 6%, transparent); }
+.log-error { color: var(--color-danger-text); border-left-color: var(--color-danger); background: color-mix(in srgb, var(--color-danger) 6%, transparent); }
 .log-warn { color: var(--color-warn); border-left-color: var(--color-warn); }
 .log-debug { color: var(--color-muted); }
 .log-notice { border-left-color: var(--color-accent); }
@@ -1525,7 +1525,7 @@ pre code { background: none; padding: 0; }
   padding: 0 1px;
 }
 .log-follow-status { font-size: 0.8rem; color: var(--color-muted); }
-.log-follow-status.is-live { color: var(--color-ok); }
+.log-follow-status.is-live { color: var(--color-ok-text); }
 .log-follow-status.is-live::before { content: "● "; }
 .log-lines:empty { display: none; }
 .log-empty { margin: 0; padding: var(--space-5); text-align: center; color: var(--color-muted); }
@@ -2055,6 +2055,7 @@ a.htmx-request, .link-button.htmx-request { opacity: 0.6; cursor: progress; }
   display: inline-flex;
   align-items: center;
   gap: 0.35rem;
+  min-height: 24px;
   padding: 0.1rem 0.35rem;
   background: none;
   border: 0;
@@ -2312,13 +2313,15 @@ th[data-sort][aria-sort="descending"]::after { content: " \2193"; color: var(--c
   border: 1px solid var(--color-border);
 }
 .calendar-day { font-size: 0.8rem; color: var(--color-muted); margin-bottom: var(--space-1); }
-.calendar-outside .calendar-day { opacity: 0.45; }
+.calendar-outside .calendar-day { font-weight: 400; }
+.calendar-outside { background: var(--color-bg); }
 .calendar-today { box-shadow: inset 0 0 0 2px var(--color-accent); }
 .calendar-today .calendar-day { color: var(--color-text); font-weight: 600; }
 .calendar-entry {
   display: block;
   margin-bottom: 2px;
-  padding: 1px var(--space-1);
+  min-height: 24px;
+  padding: 3px var(--space-1);
   border-left: 3px solid var(--color-border-strong);
   border-radius: 2px;
   font-size: 0.8rem;
@@ -2340,8 +2343,78 @@ a.calendar-entry:hover { background: var(--color-surface-raised); }
 .calendar-legend .calendar-entry { display: inline-block; margin: 0; }
 
 /* Dashboard: the account's own order of sections. */
-.dashboard-arrange { margin: 0 0 var(--space-3); }
-.dashboard-arrange > summary { cursor: pointer; color: var(--color-muted); }
+.dashboard-arrange { position: relative; border: 0; padding: 0; margin: 0; background: none; }
+.dashboard-arrange-body {
+  position: absolute;
+  right: 0;
+  top: calc(100% + var(--space-2));
+  z-index: 20;
+  width: min(26rem, calc(100vw - 2 * var(--space-5)));
+  padding: var(--space-4);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-md);
+}
+/* "Acknowledge a problem" is there when needed, not a banner of its own. */
+.form-advanced:not([open]):has(> form[action$="/acknowledge"]) {
+  width: fit-content;
+  margin-left: auto;
+  padding: 0;
+  border-color: transparent;
+  background: none;
+  font-size: 0.88rem;
+}
+
+.icon-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  color: var(--color-muted);
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  list-style: none;
+}
+.icon-button::-webkit-details-marker { display: none; }
+.icon-button::before { display: none; }
+.icon-button:hover, details[open] > .icon-button { color: var(--color-text); border-color: var(--color-border); }
+
+/* What needs attention (app/services/attention.py), worst first. */
+.attention-list { list-style: none; margin: 0; padding: 0; }
+.attention-item {
+  display: grid;
+  grid-template-columns: 6rem minmax(0, 1fr);
+  align-items: baseline;
+  gap: var(--space-1) var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border-left: 3px solid var(--color-warn);
+  border-bottom: 1px solid var(--color-border);
+}
+.attention-item:last-child { border-bottom: 0; }
+.attention-item .badge { justify-self: start; }
+.attention-error { border-left-color: var(--color-danger); }
+.attention-where { margin-left: var(--space-2); overflow-wrap: anywhere; }
+@media (max-width: 640px) {
+  .attention-item { grid-template-columns: 1fr; }
+  .attention-where { display: block; margin-left: 0; }
+}
+
+/* "Fine" is a quiet dot with its word; only a problem gets a badge. */
+.status-dot { display: inline-block; width: 0.6rem; height: 0.6rem; border-radius: 50%; }
+.status-dot-ok { background: var(--color-ok); }
+.status-ok { color: var(--color-muted); white-space: nowrap; }
+
+/* A honeypot's overview: two columns of cards, one on a narrow screen. */
+.detail-columns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 var(--space-5);
+  align-items: start;
+}
+@media (max-width: 960px) { .detail-columns { grid-template-columns: minmax(0, 1fr); } }
 .dashboard-arrange-list { list-style: none; margin: var(--space-2) 0; padding: 0; max-width: 34rem; }
 .dashboard-arrange-list li {
   display: flex;
@@ -2358,8 +2431,8 @@ a.calendar-entry:hover { background: var(--color-surface-raised); }
 
 /* --- A watched file's last change (honeypot -> Watched files) --- */
 .file-diff span { display: block; }
-.file-diff .diff-add { color: var(--color-ok); }
-.file-diff .diff-del { color: var(--color-danger); }
+.file-diff .diff-add { color: var(--color-ok-text); }
+.file-diff .diff-del { color: var(--color-danger-text); }
 .file-diff .diff-hunk { color: var(--color-muted); }
 /* An update run's page: the other honeypots of the same batch. */
 .batch-strip {
@@ -2384,7 +2457,7 @@ a.calendar-entry:hover { background: var(--color-surface-raised); }
 /* Compare two honeypots: a fact that differs stands out. */
 .compare-differs > th, .compare-differs > td { background: var(--color-surface-raised); }
 .compare-differs > th { border-left: 3px solid var(--color-warn); }
-.compare-added { color: var(--color-ok); }
+.compare-added { color: var(--color-ok-text); }
 
 /* --- "Are you sure?" (static/js/confirm.js) --- */
 .confirm-dialog {
@@ -2446,7 +2519,10 @@ a.calendar-entry:hover { background: var(--color-surface-raised); }
 /* An event type that links somewhere keeps the colour of its severity. */
 .data-table a.badge { color: var(--color-text); }
 .data-table a.badge-warn { color: var(--color-warn); }
-.data-table a.badge-error { color: var(--color-danger); }
+.data-table a.badge-error { color: var(--color-danger-text); }
 
 /* Newer/older under a table, clear of the table and of what follows. */
 .monitoring-table-wrap + .page-header-actions { margin-block: var(--space-3); }
+
+/* Swagger UI's version badge brings its own white text. */
+.swagger-ui .info .title small pre.version { background: transparent; }

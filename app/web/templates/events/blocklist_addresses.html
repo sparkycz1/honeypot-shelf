@@ -11,7 +11,7 @@
   {% if listed %}
     <div class="monitoring-table-wrap">
       <table class="data-table">
-        <thead><tr><th>{{ t(request, "events.ignored.network") }}</th><th></th></tr></thead>
+        <thead><tr><th>{{ t(request, "events.ignored.network") }}</th><th><span class="sr-only">{{ t(request, "common.actions") }}</span></th></tr></thead>
         <tbody>
           {% for entry in listed %}
             <tr>
