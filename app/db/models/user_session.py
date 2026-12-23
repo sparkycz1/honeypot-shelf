@@ -42,6 +42,11 @@ class UserSession(Base):
     expires_at: Mapped[datetime] = mapped_column(nullable=False)
     revoked_at: Mapped[datetime | None] = mapped_column(nullable=True)
 
+    # When the person last proved who they are: the sign-in itself, or a
+    # later confirmation (`app.auth.reauth`). NULL on sessions from before
+    # this column, and on impersonated ones, which never confirm.
+    verified_at: Mapped[datetime | None] = mapped_column(nullable=True)
+
     ip_address: Mapped[str | None] = mapped_column(String(64), nullable=True)
     user_agent: Mapped[str | None] = mapped_column(String(255), nullable=True)
 

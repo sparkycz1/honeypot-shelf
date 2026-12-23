@@ -26,6 +26,11 @@ CONTENT_SECURITY_POLICY = (
     "frame-ancestors 'none'; "
     "form-action 'self'"
 )
+# Trusted Types: the browser refuses to turn a string into markup or code
+# unless the one policy in static/js/trusted-types.js vouches for it.
+# Everywhere but the API documentation: Swagger UI writes HTML strings.
+TRUSTED_TYPES = "; require-trusted-types-for 'script'; trusted-types default"
+_NO_TRUSTED_TYPES = frozenset({"/api"})
 
 _STATIC_PREFIX = "/static/"
 # Public files, no account data in them.
@@ -65,7 +70,11 @@ class SecurityHeadersMiddleware:
                 headers["X-Content-Type-Options"] = "nosniff"
                 headers["X-Frame-Options"] = "DENY"
                 headers["Referrer-Policy"] = "no-referrer"
-                headers["Content-Security-Policy"] = CONTENT_SECURITY_POLICY
+                headers["Content-Security-Policy"] = (
+                    CONTENT_SECURITY_POLICY
+                    if scope["path"] in _NO_TRUSTED_TYPES
+                    else CONTENT_SECURITY_POLICY + TRUSTED_TYPES
+                )
                 headers["Permissions-Policy"] = "geolocation=(), microphone=(), camera=()"
                 # Severs `window.opener` for any cross-origin page this app
                 # opens or is opened by (e.g. an OIDC provider's

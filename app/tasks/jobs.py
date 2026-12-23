@@ -64,6 +64,7 @@ from app.db.models.notification_rule import (
     NotificationScope,
 )
 from app.db.models.notification_rule_state import NotificationRuleState
+from app.db.models.pending_honeypot import PendingHoneypot
 from app.db.models.terminal_recording import TerminalRecording
 from app.services import (
     acknowledgements,
@@ -3348,6 +3349,44 @@ async def _purge_old_notification_logs() -> None:
 @celery_app.task(name="app.tasks.jobs.purge_old_notification_logs")
 def purge_old_notification_logs() -> None:
     asyncio.run(_purge_old_notification_logs())
+
+
+PENDING_HONEYPOT_KEEP_DAYS = 30
+
+
+async def _purge_old_pending_honeypots() -> None:
+    """Delete self-registrations nobody added within
+    `PENDING_HONEYPOT_KEEP_DAYS`. A device that is still there announces
+    itself again."""
+    async with db_session.AsyncSessionLocal() as session:
+        cutoff = datetime.now(UTC) - timedelta(days=PENDING_HONEYPOT_KEEP_DAYS)
+        result = await session.execute(
+            delete(PendingHoneypot)
+            .where(PendingHoneypot.created_at < cutoff)
+            .returning(PendingHoneypot.id)
+        )
+        deleted_count = len(result.scalars().all())
+        await session.commit()
+        if not deleted_count:
+            return
+        await log_event(
+            session,
+            actor="retention policy (automatic)",
+            action="pending_honeypots.purge",
+            summary=(
+                f"Purged {deleted_count} self-registered device(s) not added within "
+                f"{PENDING_HONEYPOT_KEEP_DAYS} days"
+            ),
+            details={
+                "deleted_count": deleted_count,
+                "retention_days": PENDING_HONEYPOT_KEEP_DAYS,
+            },
+        )
+
+
+@celery_app.task(name="app.tasks.jobs.purge_old_pending_honeypots")
+def purge_old_pending_honeypots() -> None:
+    asyncio.run(_purge_old_pending_honeypots())
 
 
 _AUTO_BACKUP_ACTOR = "Automatic backup"

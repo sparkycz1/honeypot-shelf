@@ -20,6 +20,7 @@ from sqlalchemy.orm import aliased, selectinload
 
 from app.audit import log_event
 from app.auth.dependencies import get_current_user
+from app.auth.reauth import recent_auth_or_back_to
 from app.auth.scope import (
     can_write_honeypot,
     honeypots_visible_to,
@@ -194,7 +195,7 @@ async def list_honeypots(
             "pending_honeypots": (
                 await _get_pending_honeypots(db) if current_user.can_write() else []
             ),
-            "all_tags": await _get_all_tags(db),
+            "all_tags": await _get_all_tags(db, current_user),
             "saved_views": await list_saved_views(db, current_user.id),
             "q": q,
             "tag": tag,
@@ -306,7 +307,7 @@ async def new_honeypot_form(
         {
             "auth_methods": list(AuthMethod),
             "companies": await _get_companies(db, current_user),
-            "all_tags": await _get_all_tags(db),
+            "all_tags": await _get_all_tags(db, current_user),
             "errors": [],
             "form": {
                 "name": request.query_params.get("name", ""),
@@ -375,7 +376,7 @@ async def create_honeypot(
             {
                 "auth_methods": list(AuthMethod),
                 "companies": await _get_companies(db, current_user),
-                "all_tags": await _get_all_tags(db),
+                "all_tags": await _get_all_tags(db, current_user),
                 "errors": [str(exc)],
                 "form": {
                     "name": name,
@@ -1059,7 +1060,10 @@ async def bulk_power_action(
     return RedirectResponse(url=redirect_url, status_code=status.HTTP_303_SEE_OTHER)
 
 
-@router.post("/bulk/delete", dependencies=[need_manage, Depends(verify_csrf)])
+@router.post(
+    "/bulk/delete",
+    dependencies=[need_manage, Depends(verify_csrf), recent_auth_or_back_to("/honeypots")],
+)
 async def bulk_delete_honeypots(
     request: Request,
     db: AsyncSession = Depends(get_db),

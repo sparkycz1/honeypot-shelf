@@ -16,6 +16,7 @@ import uuid
 from fastapi import Depends, HTTPException, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.auth import second_factor
 from app.auth.api_tokens import get_valid_api_token
 from app.db.models.user import User
 from app.db.session import get_db
@@ -71,6 +72,11 @@ async def get_api_token_user(request: Request, db: AsyncSession = Depends(get_db
             status.HTTP_401_UNAUTHORIZED, detail="Invalid, expired, or revoked API token."
         )
     user = token.user
+    if await second_factor.is_missing(db, user):
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN,
+            detail="This API token's account must set up a second factor first.",
+        )
     # The token's own limits, on top of what the account may do.
     if token.read_only and request.method not in _READ_METHODS:
         raise HTTPException(

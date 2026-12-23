@@ -18,7 +18,7 @@ import asyncio
 import contextlib
 import uuid
 from datetime import UTC, datetime, timedelta
-from urllib.parse import quote
+from urllib.parse import quote, urlencode
 
 from celery.exceptions import TimeoutError as CeleryTimeoutError
 from fastapi import APIRouter, Depends, Form, HTTPException, Request, Response, status
@@ -39,8 +39,14 @@ from app.auth.login import (
     find_user_for_login,
     verify_totp_step,
 )
-from app.auth.oidc import OidcNotConfiguredError, handle_callback, redirect_to_provider
+from app.auth.oidc import (
+    OidcNotConfiguredError,
+    handle_callback,
+    redirect_to_provider,
+    signed_in_at,
+)
 from app.auth.rate_limit import check_rate_limit
+from app.auth.reauth import CONFIRM_PATH, recent_auth_or_back_to, require_recent_auth
 from app.auth.scope import companies_visible_to
 from app.auth.security import hash_password_async, verify_password_async
 from app.auth.sessions import (
@@ -57,10 +63,12 @@ from app.auth.sessions import (
     create_session,
     create_webauthn_challenge_ticket,
     get_valid_session,
+    mark_session_verified,
     read_pending_totp_ticket,
     read_webauthn_challenge_ticket,
     revoke_all_sessions_for_user,
     revoke_session,
+    revoke_session_by_id,
     set_pending_totp_cookie,
     set_session_cookie,
     set_webauthn_challenge_cookie,
@@ -98,7 +106,23 @@ _RATE_WINDOW_SECONDS = 300  # 5 minutes
 # Ten years; far beyond that the date itself no longer fits a timestamp.
 _MAX_TOKEN_DAYS = 3650
 
+# For what changes how this account signs in, or signs in as it.
+_recent = recent_auth_or_back_to("/account")
+_recent_enroll = recent_auth_or_back_to("/account/totp/enroll")
+
+# Kept in Starlette's signed session cookie while the browser is at the
+# OIDC provider: where to go afterwards, and the session that confirming an
+# identity replaces.
+_OIDC_NEXT = "oidc_next"
+_OIDC_REPLACES = "oidc_replaces"
+# Time to sign in at the provider and come back.
+_OIDC_CONFIRM_WINDOW = timedelta(minutes=5)
+
 _RATE_LIMIT_MESSAGE = "Too many attempts from your network — try again in a few minutes."
+
+_OIDC_UNCONFIRMED_MESSAGE = (
+    "Your OIDC provider didn't confirm that you have just signed in again (auth_time)."
+)
 
 _OIDC_ERROR_MESSAGES = {
     "not_configured": "OIDC isn't fully configured — ask an administrator to finish setting it up.",
@@ -185,12 +209,22 @@ async def _render_login_password(
 
 
 async def _finish_login(
-    request: Request, db: AsyncSession, user: User, next_url: str, *, provider: str
+    request: Request,
+    db: AsyncSession,
+    user: User,
+    next_url: str,
+    *,
+    provider: str,
+    verified_at: datetime | None = None,
 ) -> Response:
     user.last_login_at = datetime.now(UTC)
     await db.commit()
     _session, raw_token = await create_session(
-        db, user, ip_address=client_ip(request), user_agent=request.headers.get("user-agent")
+        db,
+        user,
+        ip_address=client_ip(request),
+        user_agent=request.headers.get("user-agent"),
+        verified_at=verified_at,
     )
     # An admin-set password (new account, or a reset) must be changed before
     # doing anything else — send them straight to where that happens instead
@@ -207,7 +241,15 @@ async def _finish_login(
         target_label=user.username,
         details={"provider": provider},
     )
-    response = RedirectResponse(url=next_url, status_code=status.HTTP_303_SEE_OTHER)
+    response: Response
+    if user.auth_provider == AuthProvider.OIDC:
+        # Coming from another site, the browser holds back the SameSite=Strict
+        # session cookie for the whole chain of redirects, so a redirect
+        # would end on the sign-in page. Moving on from a page of our own
+        # sends it.
+        response = templates.TemplateResponse(request, "auth/continue.html", {"next": next_url})
+    else:
+        response = RedirectResponse(url=next_url, status_code=status.HTTP_303_SEE_OTHER)
     set_session_cookie(response, raw_token)
     clear_pending_totp_cookie(response)
     return response
@@ -496,6 +538,30 @@ async def totp_challenge_submit(
     )
 
 
+async def _passkey_matches(
+    request: Request, db: AsyncSession, user: User, credential: str, challenge: bytes
+) -> bool:
+    """Whether `credential` (the browser's answer to `challenge`) was signed
+    by one of `user`'s passkeys. Records the use when it was."""
+    try:
+        credential_id = webauthn_module.credential_id_from_authentication_json(credential)
+        for stored in await _user_webauthn_credentials(db, user.id):
+            if stored.credential_id == credential_id:
+                verified = webauthn_module.verify_authentication(
+                    credential=credential,
+                    expected_challenge=challenge,
+                    request=request,
+                    stored=stored,
+                )
+                stored.sign_count = verified.new_sign_count
+                stored.last_used_at = datetime.now(UTC)
+                await db.commit()
+                return True
+    except WebAuthnError:
+        return False
+    return False
+
+
 async def _resolve_webauthn_login_user(
     request: Request, db: AsyncSession, username: str
 ) -> tuple[User | None, bool]:
@@ -626,32 +692,13 @@ async def login_webauthn_verify(
             summary=f'Blocked passkey sign-in for "{user.username}": account temporarily locked',
         )
 
-    verified = None
-    stored: WebAuthnCredential | None = None
-    try:
-        credential_id = webauthn_module.credential_id_from_authentication_json(credential)
-        for candidate in await _user_webauthn_credentials(db, user.id):
-            if candidate.credential_id == credential_id:
-                stored = candidate
-                break
-        if stored is not None:
-            verified = webauthn_module.verify_authentication(
-                credential=credential, expected_challenge=challenge, request=request, stored=stored
-            )
-    except WebAuthnError:
-        verified = None
-
-    if stored is None or verified is None:
+    if not await _passkey_matches(request, db, user, credential, challenge):
         return await _failure(
             error="Passkey sign-in failed.",
             status_code=status.HTTP_401_UNAUTHORIZED,
             action="user.login.totp" if is_second_factor else "user.login",
             summary=f'Failed passkey sign-in attempt for "{user.username}"',
         )
-
-    stored.sign_count = verified.new_sign_count
-    stored.last_used_at = datetime.now(UTC)
-    await db.commit()
 
     final_response = await _finish_login(
         request, db, user, next_url, provider=f"{user.auth_provider.value}+webauthn"
@@ -726,15 +773,28 @@ async def logout(request: Request, db: AsyncSession = Depends(get_db)) -> Respon
 
 
 @router.get("/auth/oidc/login")
-async def oidc_login(request: Request, db: AsyncSession = Depends(get_db)) -> Response:
+async def oidc_login(
+    request: Request, db: AsyncSession = Depends(get_db), next: str = "", confirm: bool = False
+) -> Response:
+    """`confirm` is the OIDC side of `GET /account/confirm`: the provider is
+    asked to have the person sign in again instead of just waving them
+    through, and the new session replaces the one they have."""
     app_settings = await get_or_create_app_settings(db)
     if not app_settings.oidc_enabled:
         return RedirectResponse(
             url="/login?oidc_error=not_configured", status_code=status.HTTP_303_SEE_OTHER
         )
+    request.session[_OIDC_NEXT] = _safe_next(next)
+    request.session.pop(_OIDC_REPLACES, None)
+    if confirm and (raw_token := request.cookies.get(SESSION_COOKIE_NAME)):
+        current = await get_valid_session(db, raw_token)
+        if current is not None and current.impersonator_id is None:
+            request.session[_OIDC_REPLACES] = str(current.id)
     redirect_uri = str(request.url_for("oidc_callback"))
     try:
-        return await redirect_to_provider(request, app_settings, redirect_uri)  # type: ignore[no-any-return]
+        return await redirect_to_provider(  # type: ignore[no-any-return]
+            request, app_settings, redirect_uri, sign_in_again=confirm
+        )
     except OidcNotConfiguredError:
         return RedirectResponse(
             url="/login?oidc_error=not_configured", status_code=status.HTTP_303_SEE_OTHER
@@ -804,7 +864,203 @@ async def oidc_callback(request: Request, db: AsyncSession = Depends(get_db)) ->
             url="/login?oidc_error=no_account", status_code=status.HTTP_303_SEE_OTHER
         )
 
-    return await _finish_login(request, db, user, "/", provider="oidc")
+    next_url = _safe_next(request.session.pop(_OIDC_NEXT, ""))
+    replaced = request.session.pop(_OIDC_REPLACES, None)
+    verified_at = signed_in_at(claims)
+    if replaced is not None:
+        if datetime.now(UTC) - verified_at > _OIDC_CONFIRM_WINDOW:
+            # The provider let them through without asking, or doesn't say
+            # when it last did: nothing has been confirmed.
+            params = urlencode({"next": next_url, "unconfirmed": "1"})
+            return templates.TemplateResponse(
+                request, "auth/continue.html", {"next": f"{CONFIRM_PATH}?{params}"}
+            )
+        await revoke_session_by_id(db, uuid.UUID(replaced), user_id=user.id)
+    return await _finish_login(
+        request,
+        db,
+        user,
+        next_url,
+        provider="oidc",
+        verified_at=verified_at,
+    )
+
+
+@router.get("/account/activity")
+async def account_activity() -> Response:
+    """`session-idle.js` calls this while someone is using a page without
+    loading anything: getting past the middleware is what counts as
+    activity. With the background header it only tells whether the session
+    is still valid (401 when not)."""
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+async def _render_confirm(
+    request: Request,
+    db: AsyncSession,
+    user: User,
+    *,
+    next_url: str,
+    repeat: bool,
+    error: str | None = None,
+    status_code: int = status.HTTP_200_OK,
+) -> Response:
+    return templates.TemplateResponse(
+        request,
+        "auth/confirm.html",
+        {
+            "csrf_token": request.state.csrf_token,
+            "next": next_url,
+            "repeat": repeat,
+            "error": error,
+            "is_oidc": user.auth_provider == AuthProvider.OIDC,
+            "has_webauthn": bool(await _user_webauthn_credentials(db, user.id)),
+        },
+        status_code=status_code,
+    )
+
+
+@router.get(CONFIRM_PATH)
+async def confirm_identity_form(
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    user: User = Depends(get_current_user),
+    next: str = "/",
+    repeat: bool = False,
+    unconfirmed: bool = False,
+) -> Response:
+    """Where a sensitive action sends someone whose last proof of identity
+    is too old (`app.auth.reauth`)."""
+    if request.state.impersonator is not None:
+        return RedirectResponse(url=_safe_next(next), status_code=status.HTTP_303_SEE_OTHER)
+    return await _render_confirm(
+        request,
+        db,
+        user,
+        next_url=_safe_next(next),
+        repeat=repeat,
+        error=_OIDC_UNCONFIRMED_MESSAGE if unconfirmed else None,
+    )
+
+
+async def _confirmed(
+    request: Request, db: AsyncSession, user: User, next_url: str, *, method: str
+) -> Response:
+    await mark_session_verified(db, request.state.session.id)
+    await log_event(
+        db,
+        request=request,
+        action="user.confirm",
+        summary=f'"{user.username}" confirmed their identity',
+        target_type="user",
+        target_id=user.id,
+        target_label=user.username,
+        details={"method": method},
+    )
+    return RedirectResponse(url=next_url, status_code=status.HTTP_303_SEE_OTHER)
+
+
+async def _confirm_refused(
+    request: Request, db: AsyncSession, user: User, *, next_url: str, repeat: bool, error: str,
+    status_code: int = status.HTTP_401_UNAUTHORIZED,
+) -> Response:
+    await log_event(
+        db,
+        request=request,
+        action="user.confirm",
+        summary=f'"{user.username}" could not confirm their identity',
+        outcome=AuditOutcome.DENIED,
+        target_type="user",
+        target_id=user.id,
+        target_label=user.username,
+    )
+    return await _render_confirm(
+        request, db, user, next_url=next_url, repeat=repeat, error=error, status_code=status_code
+    )
+
+
+@router.post(CONFIRM_PATH, dependencies=[Depends(verify_csrf)])
+async def confirm_identity(
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    user: User = Depends(get_current_user),
+    password: str = Form(...),
+    next: str = Form("/"),
+    repeat: bool = Form(False),
+) -> Response:
+    """Confirming with the password. It counts wrong ones like the sign-in
+    form does, so a stolen session is no place to guess from."""
+    next_url = _safe_next(next)
+    if request.state.impersonator is not None:
+        return RedirectResponse(url=next_url, status_code=status.HTTP_303_SEE_OTHER)
+    if not await _within_rate_limit(request, bucket="login", limit=_LOGIN_RATE_LIMIT):
+        return await _confirm_refused(
+            request, db, user, next_url=next_url, repeat=repeat, error=_RATE_LIMIT_MESSAGE,
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+        )
+    app_settings = await get_or_create_app_settings(db)
+    result = await check_password(db, app_settings, user.username, password)
+    if result.ok:
+        return await _confirmed(request, db, user, next_url, method="password")
+    error, status_code = {
+        "locked_out": (
+            "Too many failed attempts — try again shortly.", status.HTTP_429_TOO_MANY_REQUESTS
+        ),
+        "provider_unavailable": (
+            "The directory server is currently unavailable — try again shortly.",
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+        ),
+    }.get(result.reason, ("Wrong password.", status.HTTP_401_UNAUTHORIZED))
+    return await _confirm_refused(
+        request, db, user, next_url=next_url, repeat=repeat, error=error, status_code=status_code
+    )
+
+
+@router.get(f"{CONFIRM_PATH}/webauthn/options")
+async def confirm_webauthn_options(
+    request: Request, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)
+) -> Response:
+    credentials = await _user_webauthn_credentials(db, user.id)
+    if not credentials or request.state.impersonator is not None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="No passkeys are registered for this account.",
+        )
+    options, challenge = webauthn_module.generate_authentication(request, credentials=credentials)
+    response = Response(content=options_to_json(options), media_type="application/json")
+    set_webauthn_challenge_cookie(
+        response,
+        create_webauthn_challenge_ticket(user_id=user.id, challenge=challenge, purpose="confirm"),
+    )
+    return response
+
+
+@router.post(f"{CONFIRM_PATH}/webauthn/verify", dependencies=[Depends(verify_csrf)])
+async def confirm_webauthn_verify(
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    user: User = Depends(get_current_user),
+    credential: str = Form(...),
+    next: str = Form("/"),
+    repeat: bool = Form(False),
+) -> Response:
+    next_url = _safe_next(next)
+    ticket = request.cookies.get(WEBAUTHN_CHALLENGE_COOKIE_NAME)
+    challenge = read_webauthn_challenge_ticket(ticket, purpose="confirm") if ticket else None
+    if (
+        request.state.impersonator is None
+        and challenge is not None
+        and challenge[0] == user.id
+        and await _within_rate_limit(request, bucket="totp", limit=_TOTP_RATE_LIMIT)
+        and await _passkey_matches(request, db, user, credential, challenge[1])
+    ):
+        response = await _confirmed(request, db, user, next_url, method="passkey")
+    else:
+        response = await _confirm_refused(
+            request, db, user, next_url=next_url, repeat=repeat, error="Passkey sign-in failed."
+        )
+    clear_webauthn_challenge_cookie(response)
+    return response
 
 
 async def _render_account(
@@ -1029,7 +1285,7 @@ async def change_own_password(
     )
 
 
-@router.get("/account/totp/enroll")
+@router.get("/account/totp/enroll", dependencies=[Depends(require_recent_auth)])
 async def totp_enroll_form(request: Request, user: User = Depends(get_current_user)) -> Response:
     if user.auth_provider == AuthProvider.OIDC:
         raise HTTPException(
@@ -1050,15 +1306,14 @@ async def totp_enroll_form(request: Request, user: User = Depends(get_current_us
             "secret": secret,
             "qr_svg": totp_module.qr_code_svg(uri),
             "error": None,
-            # See app.auth.middleware's `_totp_enrollment_required` — this
-            # page is where that block sends someone, and worth explaining
-            # why they landed here rather than wherever they meant to go.
-            "required_by_role": False,
+            # The middleware sends an account without its required second
+            # factor here (app.auth.second_factor); say why.
+            "required_by_role": request.state.second_factor_missing,
         },
     )
 
 
-@router.post("/account/totp/enroll", dependencies=[Depends(verify_csrf)])
+@router.post("/account/totp/enroll", dependencies=[Depends(verify_csrf), _recent_enroll])
 async def totp_enroll_confirm(
     request: Request,
     db: AsyncSession = Depends(get_db),
@@ -1085,7 +1340,7 @@ async def totp_enroll_confirm(
                 "error": (
                     "That code didn't match — check your authenticator app's clock and try again."
                 ),
-                "required_by_role": False,
+                "required_by_role": request.state.second_factor_missing,
             },
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
         )
@@ -1197,7 +1452,7 @@ async def regenerate_recovery_codes(
     return await _render_account(request, db, user, recovery_codes=plain_codes)
 
 
-@router.get("/account/webauthn/register/options")
+@router.get("/account/webauthn/register/options", dependencies=[_recent])
 async def webauthn_register_options(
     request: Request, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)
 ) -> Response:
@@ -1218,7 +1473,7 @@ async def webauthn_register_options(
     return response
 
 
-@router.post("/account/webauthn/register/verify", dependencies=[Depends(verify_csrf)])
+@router.post("/account/webauthn/register/verify", dependencies=[Depends(verify_csrf), _recent])
 async def webauthn_register_verify(
     request: Request,
     db: AsyncSession = Depends(get_db),
@@ -1273,7 +1528,9 @@ async def webauthn_register_verify(
     return response
 
 
-@router.post("/account/webauthn/{credential_id}/delete", dependencies=[Depends(verify_csrf)])
+@router.post(
+    "/account/webauthn/{credential_id}/delete", dependencies=[Depends(verify_csrf), _recent]
+)
 async def webauthn_delete(
     request: Request,
     credential_id: uuid.UUID,
@@ -1321,7 +1578,7 @@ async def revoke_other_sessions(
     return RedirectResponse(url="/account", status_code=status.HTTP_303_SEE_OTHER)
 
 
-@router.post("/account/api-tokens", dependencies=[Depends(verify_csrf)])
+@router.post("/account/api-tokens", dependencies=[Depends(verify_csrf), _recent])
 async def create_own_api_token(
     request: Request,
     db: AsyncSession = Depends(get_db),
@@ -1433,7 +1690,7 @@ async def revoke_own_api_token(
 _SSH_KEYS_PUSH_WAIT_SECONDS = 60
 
 
-@router.post("/account/ssh-keys", dependencies=[Depends(verify_csrf)])
+@router.post("/account/ssh-keys", dependencies=[Depends(verify_csrf), _recent])
 async def update_own_ssh_keys(
     request: Request,
     db: AsyncSession = Depends(get_db),
@@ -1461,7 +1718,7 @@ async def update_own_ssh_keys(
     return RedirectResponse(url="/account", status_code=status.HTTP_303_SEE_OTHER)
 
 
-@router.post("/account/ssh-keys/push", dependencies=[Depends(verify_csrf)])
+@router.post("/account/ssh-keys/push", dependencies=[Depends(verify_csrf), _recent])
 async def push_own_ssh_keys(
     request: Request,
     db: AsyncSession = Depends(get_db),

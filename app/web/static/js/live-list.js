@@ -55,7 +55,7 @@
     try {
       const response = await fetch(window.location.href, {
         credentials: "same-origin",
-        headers: { Accept: "text/html" },
+        headers: { Accept: "text/html", "X-Background-Refresh": "1" },
       });
       if (!response.ok || response.redirected) return; // logged out, say
       const doc = new DOMParser().parseFromString(await response.text(), "text/html");

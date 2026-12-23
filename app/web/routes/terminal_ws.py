@@ -37,10 +37,12 @@ activity — long enough for a real, uninterrupted admin session (installing
 something, chasing down a problem, editing several files), short enough
 that a forgotten/abandoned browser tab against this app's most powerful
 capability doesn't hold an authenticated, potentially root-capable SSH
-connection open indefinitely. There's no separate idle timeout on top of
-it. The SSH connection and process are always torn down in a `finally`
-block — on a clean disconnect, an error, or the hard cap firing — so there
-is never a leaked SSH connection on any exit path.
+connection open indefinitely. A terminal nobody types into and that prints
+nothing isn't activity either: it closes when the sign-in's own idle timeout
+runs out (`wait_until_access_ends`). The SSH connection and process are
+always torn down in a `finally` block — on a clean disconnect, an error, or
+the hard cap firing — so there is never a leaked SSH connection on any exit
+path.
 
 Only the session's start and end are audit-logged (`honeypot.terminal.open`/
 `.close`, with duration on close). By default nothing typed or shown is
@@ -59,6 +61,7 @@ import contextlib
 import json
 import logging
 import uuid
+from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any
 
@@ -69,12 +72,10 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.audit import log_event
 from app.auth import session_policy
+from app.auth.reauth import is_recent_for_socket
 from app.auth.scope import can_write_honeypot
-from app.auth.sessions import (
-    SESSION_COOKIE_NAME,
-    get_valid_session,
-    must_change_password_first,
-)
+from app.auth.second_factor import has_unfinished_setup
+from app.auth.sessions import SESSION_COOKIE_NAME, get_valid_session
 from app.auth.websocket_origin import is_same_origin
 from app.core.app_settings import get_or_create_app_settings
 from app.db.models.honeypot import Honeypot
@@ -121,7 +122,7 @@ _POLICY_VIOLATION = status.WS_1008_POLICY_VIOLATION
 
 
 async def _authenticate(
-    websocket: WebSocket, honeypot_id: uuid.UUID
+    websocket: WebSocket, honeypot_id: uuid.UUID, *, need_recent_proof: bool = False
 ) -> tuple[User, Honeypot] | None:
     """Returns (user, honeypot) if the connection is allowed to proceed, or
     `None` after already closing the socket with an explanatory reason."""
@@ -140,8 +141,20 @@ async def _authenticate(
     db_session_factory = websocket.app.state.db_session_factory
     async with db_session_factory() as db:
         session = await get_valid_session(db, raw_token)
-    if session is None or must_change_password_first(session):
+        if session is not None and await has_unfinished_setup(db, session):
+            session = None
+        recent = (
+            session is None
+            or not need_recent_proof
+            or await is_recent_for_socket(db, session)
+        )
+    if session is None:
         await websocket.close(code=_POLICY_VIOLATION, reason="Not authenticated.")
+        return None
+    if not recent:
+        await websocket.close(
+            code=_POLICY_VIOLATION, reason="Confirm your identity first: reload the page."
+        )
         return None
 
     user = session.user
@@ -168,23 +181,30 @@ async def _authenticate(
     return user, honeypot
 
 
-async def wait_until_access_ends(websocket: WebSocket, honeypot_id: uuid.UUID) -> None:
+async def wait_until_access_ends(
+    websocket: WebSocket,
+    honeypot_id: uuid.UUID,
+    *,
+    was_used: Callable[[], bool] = lambda: False,
+) -> None:
     """Returns once the account behind an open socket may no longer have
     it: signed out, session revoked or past its maximum length,
     deactivated, or without write access to this honeypot any more. The
     check at the handshake alone would leave a root-capable shell open for
-    up to two hours after an administrator cut the account off. Counts as
-    activity, so a long upgrade in a terminal isn't cut off by the idle
-    timeout; the socket's own time limit bounds that."""
+    up to two hours after an administrator cut the account off.
+
+    `was_used` says whether anything went through the terminal since the
+    last check. That counts as activity, so neither typing nor a long
+    upgrade is cut off by the idle timeout, but an idle prompt is."""
     raw_token = websocket.cookies.get(SESSION_COOKIE_NAME, "")
     db_session_factory = websocket.app.state.db_session_factory
     while True:
         await asyncio.sleep(ACCESS_RECHECK_SECONDS)
         try:
             async with db_session_factory() as db:
-                session = await get_valid_session(db, raw_token)
-            if session is None or must_change_password_first(session):
-                return
+                session = await get_valid_session(db, raw_token, extend=was_used())
+                if session is None or await has_unfinished_setup(db, session):
+                    return
             # A database session of its own, as in `_authenticate`: the one
             # above already holds this honeypot, reached through the user's
             # companies and without its own `companies` loaded.
@@ -198,10 +218,22 @@ async def wait_until_access_ends(websocket: WebSocket, honeypot_id: uuid.UUID) -
             logger.warning("Could not re-check an open terminal's session", exc_info=True)
 
 
+class _Traffic:
+    """Whether anything was typed or printed since the last `take()`."""
+
+    def __init__(self) -> None:
+        self.seen = True
+
+    def take(self) -> bool:
+        seen, self.seen = self.seen, False
+        return seen
+
+
 async def _relay_output(
     websocket: WebSocket,
     process: asyncssh.SSHClientProcess[bytes],
     recorder: terminal_recording.Recorder | None = None,
+    traffic: _Traffic | None = None,
 ) -> None:
     """Reads raw bytes from the remote PTY and forwards them as binary
     WebSocket frames — see the module docstring's protocol note (binary
@@ -212,6 +244,8 @@ async def _relay_output(
             return
         if recorder is not None:
             recorder.output(chunk)
+        if traffic is not None:
+            traffic.seen = True
         await websocket.send_bytes(chunk)
 
 
@@ -219,6 +253,7 @@ async def _relay_input(
     websocket: WebSocket,
     process: asyncssh.SSHClientProcess[bytes],
     recorder: terminal_recording.Recorder | None = None,
+    traffic: _Traffic | None = None,
 ) -> None:
     """Reads from the WebSocket and either writes raw bytes to the remote
     shell's stdin (binary frames) or handles a control message (text
@@ -229,6 +264,8 @@ async def _relay_input(
             return
         data = message.get("bytes")
         if data is not None:
+            if traffic is not None:
+                traffic.seen = True
             process.stdin.write(data)
             continue
         text = message.get("text")
@@ -286,7 +323,7 @@ async def _log_terminal_event(
 
 @router.websocket("/honeypots/{honeypot_id}/terminal/ws")
 async def terminal_websocket(websocket: WebSocket, honeypot_id: uuid.UUID) -> None:
-    authenticated = await _authenticate(websocket, honeypot_id)
+    authenticated = await _authenticate(websocket, honeypot_id, need_recent_proof=True)
     if authenticated is None:
         return
     user, honeypot = authenticated
@@ -336,17 +373,18 @@ async def terminal_websocket(websocket: WebSocket, honeypot_id: uuid.UUID) -> No
             recorder = terminal_recording.Recorder(
                 cols=_DEFAULT_TERM_SIZE[0], rows=_DEFAULT_TERM_SIZE[1]
             )
+        traffic = _Traffic()
         output_task: asyncio.Task[None] = asyncio.ensure_future(
-            _relay_output(websocket, process, recorder)
+            _relay_output(websocket, process, recorder, traffic)
         )
         input_task: asyncio.Task[None] = asyncio.ensure_future(
-            _relay_input(websocket, process, recorder)
+            _relay_input(websocket, process, recorder, traffic)
         )
         timeout_task: asyncio.Task[None] = asyncio.ensure_future(
             asyncio.sleep(TERMINAL_SESSION_MAX_SECONDS)
         )
         access_task: asyncio.Task[None] = asyncio.ensure_future(
-            wait_until_access_ends(websocket, honeypot_id)
+            wait_until_access_ends(websocket, honeypot_id, was_used=traffic.take)
         )
         tasks = (output_task, input_task, timeout_task, access_task)
         try:

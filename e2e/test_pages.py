@@ -337,3 +337,42 @@ def test_the_manufacturer_list_opens_narrows_and_picks(page: Any) -> None:
     assert box.input_value().startswith("Raspberry")
     assert page.locator("#mac_address").input_value() != ""
     assert page.problems == []
+
+
+def test_deleting_asks_in_a_dialog_first(page: Any) -> None:
+    _open(page, _first_href(page, "/companies", "/companies/"))
+    here = page.url
+    button = page.locator("form[data-confirm] button, button[data-confirm]").first
+    button.click()
+    dialog = page.locator("dialog.confirm-dialog")
+    assert dialog.is_visible()
+    dialog.locator("button[value=cancel]").click()
+    assert not dialog.is_visible()
+    assert page.url == here
+    assert page.problems == []
+
+
+def test_a_string_cannot_become_markup(page: Any) -> None:
+    _open(page, "/dashboard")
+    page.expected_noise.append("TrustedHTML")
+    refused = page.evaluate(
+        "() => { try { document.body.innerHTML = '<b>x</b>'; return false; }"
+        " catch (error) { return error instanceof TypeError; } }"
+    )
+    assert refused
+
+
+def test_an_unused_page_warns_and_then_signs_out(page: Any) -> None:
+    page.clock.install()
+    _open(page, "/dashboard")
+    warning = page.locator(".request-error.alert-warn")
+    page.clock.fast_forward(12 * 3600 * 1000 - 90_000)
+    warning.wait_for()
+    with page.expect_response("**/account/activity"):
+        warning.locator("button").click()
+    assert warning.count() == 0
+
+    page.expected_noise.append("status of 401")
+    page.route("**/account/activity", lambda route: route.fulfill(status=401))
+    with page.expect_request("**/login?next=%2Fdashboard"):
+        page.clock.fast_forward(12 * 3600 * 1000 + 60_000)

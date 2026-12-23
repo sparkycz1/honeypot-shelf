@@ -36,6 +36,9 @@ def _policy_form(client, **overrides: str) -> dict[str, str]:
         "login_max_failed_attempts": "5",
         "login_lockout_minutes": "15",
         "login_allowed_networks": "",
+        "session_idle_timeout_enabled": "1",
+        "second_factor_required": "off",
+        "reauth_minutes": "15",
     }
     form.update(overrides)
     return form
@@ -87,6 +90,8 @@ async def test_saving_the_sign_in_policy(client, db_session_factory):
             session_idle_timeout_minutes="60",
             login_max_failed_attempts="3",
             login_allowed_networks="127.0.0.0/8\n10.0.0.0/8",
+            reauth_enabled="1",
+            reauth_minutes="30",
         ),
         follow_redirects=False,
     )
@@ -96,6 +101,9 @@ async def test_saving_the_sign_in_policy(client, db_session_factory):
         app_settings = await get_or_create_app_settings(db)
         assert app_settings.session_idle_timeout_minutes == 60
         assert app_settings.login_max_failed_attempts == 3
+        assert app_settings.session_idle_timeout_enabled
+        assert app_settings.reauth_enabled
+        assert app_settings.reauth_minutes == 30
         assert app_settings.login_allowed_networks == "127.0.0.0/8\n10.0.0.0/8"
 
 

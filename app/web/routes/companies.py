@@ -17,6 +17,7 @@ from sqlalchemy.orm import selectinload
 
 from app.audit import log_event
 from app.auth.dependencies import get_current_user, require_superadmin
+from app.auth.reauth import recent_auth_or_back_to
 from app.auth.scope import (
     companies_visible_to,
     count_visible_honeypots,
@@ -38,6 +39,7 @@ from app.services.company_stats import compute_company_stats
 from app.services.honeypot_status import offline_cutoff
 from app.services.syslog_transport import DEFAULT_SYSLOG_PORT, SyslogProtocol
 from app.web.honeypot_search import honeypot_search_clause
+from app.web.routes.honeypots_common import _get_all_tags
 from app.web.routes.honeypots_list import _HONEYPOT_LIST_PAGE_SIZE
 from app.web.templating import t, templates
 
@@ -108,15 +110,6 @@ async def _all_visible_honeypots(db: AsyncSession, user: User) -> list[Honeypot]
     created it. See `app/web/routes/scheduling.py`.)"""
     query = honeypots_visible_to(user)
     result = await db.execute(query)
-    return list(result.scalars().all())
-
-
-async def _get_all_tags(db: AsyncSession) -> list[Tag]:
-    """Every tag currently in use, alphabetical — same helper as
-    `app.web.routes.honeypots`'s own (not shared as a cross-module import:
-    each route module owns its own small query helpers, same convention
-    as `_get_companies` existing separately in both already)."""
-    result = await db.execute(select(Tag).order_by(Tag.name))
     return list(result.scalars().all())
 
 
@@ -327,7 +320,7 @@ async def all_honeypots_company(
             "tabs": _all_honeypots_tabs(request),
             "active_tab": "overview",
             "honeypots": honeypots,
-            "all_tags": await _get_all_tags(db),
+            "all_tags": await _get_all_tags(db, current_user),
             "q": q,
             "tag": tag,
             "page": page,
@@ -522,7 +515,7 @@ async def company_detail(
             "access_levels": list(AccessLevel),
             "stats": stats,
             "canary_online": canary_online,
-            "all_tags": await _get_all_tags(db),
+            "all_tags": await _get_all_tags(db, current_user),
             "q": q,
             "tag": tag,
             "csrf_token": csrf_token,
@@ -533,7 +526,10 @@ async def company_detail(
     return response
 
 
-@router.post("/{company_id}/users/attach", dependencies=[Depends(verify_csrf)])
+@router.post(
+    "/{company_id}/users/attach",
+    dependencies=[Depends(verify_csrf), recent_auth_or_back_to("/companies/{company_id}")],
+)
 async def attach_existing_user(
     request: Request,
     company_id: uuid.UUID,
@@ -803,7 +799,10 @@ async def update_batch_moved(batch_id: uuid.UUID, db: AsyncSession = Depends(get
     )
 
 
-@router.post("/{company_id}/delete", dependencies=[_manage, Depends(verify_csrf)])
+@router.post(
+    "/{company_id}/delete",
+    dependencies=[_manage, Depends(verify_csrf), recent_auth_or_back_to("/companies/{company_id}")],
+)
 async def delete_company(
     request: Request,
     company_id: uuid.UUID,

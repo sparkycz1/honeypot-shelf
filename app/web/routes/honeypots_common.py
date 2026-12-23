@@ -24,7 +24,7 @@ from app.db.models.honeypot import Honeypot
 from app.db.models.honeypot_monitoring_sample import HoneypotMonitoringSample
 from app.db.models.honeypot_reachability_sample import HoneypotReachabilitySample
 from app.db.models.honeypot_service import HoneypotService
-from app.db.models.honeypot_tag import Tag
+from app.db.models.honeypot_tag import Tag, honeypot_tags
 from app.db.models.user import User
 from app.services import (
     monitoring_history,
@@ -141,14 +141,20 @@ async def _get_companies(db: AsyncSession, user: User) -> list[Company]:
     return [c for c in companies if user.can_write_company(c.id)]
 
 
-async def _get_all_tags(db: AsyncSession) -> list[Tag]:
-    """Every tag currently in use, alphabetical — the honeypot list's filter
-    dropdown and the create/edit forms' autocomplete `<datalist>`. Not
-    scoped by company access: a tag *name* existing isn't fleet
-    data, and a restricted account typing a tag another honeypot happens to
-    use just filters to nothing, the same as typing a free-text search
-    term that doesn't match anything in scope."""
-    result = await db.execute(select(Tag).order_by(Tag.name))
+async def _get_all_tags(db: AsyncSession, user: User) -> list[Tag]:
+    """Every tag on a honeypot `user` can see, alphabetical — the honeypot
+    lists' filter dropdown and the create/edit forms' autocomplete. A tag
+    is free text and often names a customer or a site, so one used only by
+    another company isn't offered."""
+    query = select(Tag).order_by(Tag.name)
+    if not user.sees_every_company:
+        visible = honeypots_visible_to(user).with_only_columns(Honeypot.id)
+        query = query.where(
+            Tag.id.in_(
+                select(honeypot_tags.c.tag_id).where(honeypot_tags.c.honeypot_id.in_(visible))
+            )
+        )
+    result = await db.execute(query)
     return list(result.scalars().all())
 
 

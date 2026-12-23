@@ -146,7 +146,7 @@ async def _run_session(db_session_factory: Any, monkeypatch: Any) -> uuid.UUID:
         await db.commit()
         await db.refresh(user)
 
-    async def fake_auth(websocket: Any, honeypot_id: Any) -> Any:
+    async def fake_auth(websocket: Any, honeypot_id: Any, **_kwargs: Any) -> Any:
         return user, honeypot
 
     async def no_secret(honeypot: Any, db: Any) -> None:

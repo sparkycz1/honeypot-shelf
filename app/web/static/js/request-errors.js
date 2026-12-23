@@ -43,6 +43,12 @@
     return type === "every" || type === "load" || type.startsWith("live-");
   };
 
+  // The server doesn't count such a request as activity, so a page left
+  // open still signs out when nobody uses it (session-idle.js).
+  document.addEventListener("htmx:config:request", ({ detail }) => {
+    if (isBackground(detail.ctx)) detail.ctx.request.headers["X-Background-Refresh"] = "1";
+  });
+
   document.addEventListener("htmx:response:error", ({ detail }) => {
     if (!isBackground(detail.ctx)) show(failed.replace("{status}", detail.ctx.response.status));
   });

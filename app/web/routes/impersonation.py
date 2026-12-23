@@ -49,6 +49,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.audit import log_event
 from app.auth.dependencies import require_superadmin
+from app.auth.reauth import recent_auth_or_back_to
 from app.auth.sessions import (
     SESSION_COOKIE_NAME,
     create_impersonation_return_ticket,
@@ -65,7 +66,7 @@ router = APIRouter(dependencies=[Depends(require_superadmin)])
 
 @router.post(
     "/users/{user_id}/impersonate",
-    dependencies=[Depends(verify_csrf)],
+    dependencies=[Depends(verify_csrf), recent_auth_or_back_to("/users")],
 )
 async def start_impersonating(
     user_id: uuid.UUID,

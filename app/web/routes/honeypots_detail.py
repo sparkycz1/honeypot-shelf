@@ -21,6 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.audit import log_event
 from app.auth.dependencies import get_current_user
+from app.auth.reauth import recent_auth_or_back_to
 from app.auth.scope import (
     can_write_honeypot,
 )
@@ -313,7 +314,7 @@ async def edit_honeypot_form(
             "auth_methods": list(AuthMethod),
             "companies": await _get_companies(db, current_user),
             "selected_company_ids": {c.id for c in honeypot.companies},
-            "all_tags": await _get_all_tags(db),
+            "all_tags": await _get_all_tags(db, current_user),
             "errors": [],
             "csrf_token": csrf_token,
             "app_settings": await get_or_create_app_settings(db),
@@ -389,7 +390,7 @@ async def run_onboarding_endpoint(
             "auth_methods": list(AuthMethod),
             "companies": await _get_companies(db, current_user),
             "selected_company_ids": {c.id for c in honeypot.companies},
-            "all_tags": await _get_all_tags(db),
+            "all_tags": await _get_all_tags(db, current_user),
             "errors": [],
             "onboarding_error": error,
             "onboarding_output": output,
@@ -657,7 +658,7 @@ async def update_honeypot(
                 "auth_methods": list(AuthMethod),
                 "companies": await _get_companies(db, current_user),
                 "selected_company_ids": resolved_company_ids,
-                "all_tags": await _get_all_tags(db),
+                "all_tags": await _get_all_tags(db, current_user),
                 "errors": [str(exc)],
                 "csrf_token": csrf_token,
                 "app_settings": await get_or_create_app_settings(db),
@@ -1102,7 +1103,14 @@ async def power_action(
     )
 
 
-@router.post("/{honeypot_id}/delete", dependencies=[need_manage, Depends(verify_csrf)])
+@router.post(
+    "/{honeypot_id}/delete",
+    dependencies=[
+        need_manage,
+        Depends(verify_csrf),
+        recent_auth_or_back_to("/honeypots/{honeypot_id}/edit"),
+    ],
+)
 async def delete_honeypot(
     request: Request, honeypot_id: uuid.UUID, db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),

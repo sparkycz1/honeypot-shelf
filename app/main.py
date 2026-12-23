@@ -18,6 +18,7 @@ from starlette.middleware.gzip import GZipMiddleware
 from starlette.middleware.sessions import SessionMiddleware
 
 from app.auth.middleware import require_auth
+from app.auth.reauth import ReauthRequiredError, reauth_response
 from app.core.app_settings import get_or_create_app_settings
 from app.core.config import get_settings
 from app.core.logging import configure_logging
@@ -214,6 +215,8 @@ def create_app() -> FastAPI:
         openapi_url=None,
     )
     app.openapi = lambda: _custom_openapi(app)  # type: ignore[method-assign]
+
+    app.add_exception_handler(ReauthRequiredError, reauth_response)
 
     # Compressed here, not only in the bundled Caddy: many deployments sit
     # behind a proxy that doesn't compress. Static files only — compressing a
