@@ -31,7 +31,7 @@
       <dt>{{ t(request, "events.source.location") }}</dt>
       <dd>
         {% if source.country_code %}
-          {{ geoip_flag(source.country_code) }} {{ source.country_name or source.country_code }}{% if source.city_name %}, {{ source.city_name }}{% endif %}
+          {{ geoip_flag(source.country_code) }} {{ country_name(request, source.country_code, source.country_name) }}{% if source.city_name %}, {{ source.city_name }}{% endif %}
         {% elif is_internal_ip(source.src_ip) %}{{ t(request, "events.internal_network") }}
         {% else %}—{% endif %}
       </dd>

@@ -79,14 +79,16 @@ what they catch, and keep them running.
 
 | | |
 |---|---|
-| 📊 **Dashboard and map** | Attacks per day, per company and per alert type, honeypots reporting or silent, and a world map of where the attempts come from (GeoIP). Each account arranges its own Dashboard. |
+| 📊 **Dashboard and map** | What needs attention first, then attacks per day, per company and per alert type, and a world map of where the attempts come from (GeoIP). Each account arranges its own Dashboard. |
 | 📋 **Events** | Every OpenCanary alert across the fleet, filterable by source, type, country and time, exportable to CSV and JSON. Expected visitors (your own scanner) can be ignored without losing the data. |
-| 🔔 **Notifications** | Each user builds their own rules: email, webhook, ntfy, Gotify, Telegram, Discord, Pushover, Slack, Mattermost or Teams. Throttling, maintenance windows and acknowledgements keep the noise down. |
-| 🍯 **Honeypot management** | Browser SSH terminal, logs, live monitoring charts, an editor for every OpenCanary module, a MAC address that makes the Pi look like a printer, watched files, hardware and warranty records. |
+| 🎯 **Attackers and blocklist** | One row per address: what it tried, on how many honeypots, from which provider. Turn them into a blocklist your firewall downloads by itself. |
+| 🔔 **Notifications** | Each user builds their own rules: email, webhook, ntfy, Gotify, Telegram, Discord, Pushover, Slack, Mattermost or Teams. Throttling, maintenance windows and acknowledgements keep the noise down. Weekly or monthly reports by e-mail for whoever wants the summary. |
+| 🍯 **Honeypot management** | Browser SSH terminal, logs, live monitoring charts, an editor for every OpenCanary module, templates that turn a honeypot into a NAS, a Windows server or a printer, a MAC address that makes the Pi look like a printer, watched files, hardware and warranty records. |
 | ⬆️ **Updates that don't bite** | Security-only, safe or full upgrades, one honeypot at a time if you like, reboot only when needed, and a one-click rollback. |
 | ⏱️ **Scheduling** | Cron jobs for updates, reboots and commands, each in its own time zone, plus a calendar and maintenance windows. |
-| 🔐 **Serious about security** | Local, LDAP or OIDC sign-in with TOTP and passkeys, a hash-chained audit log, pinned SSH host keys, strict CSP, AES-256-GCM secrets at rest, syslog/Wazuh forwarding. |
-| 🌐 **REST API** | Token-authenticated, company-scoped, with live Swagger docs at `/api`. |
+| 🔐 **Serious about security** | Local, LDAP or OIDC sign-in with TOTP and passkeys (which you can require), a hash-chained audit log, pinned SSH host keys, strict CSP, AES-256-GCM secrets at rest, syslog/Wazuh forwarding. |
+| 🌐 **REST API** | Token-authenticated, company-scoped, with live Swagger docs at `/api` and metrics for Prometheus. |
+| 📱 **Any screen, two languages** | From a phone to 4K and ultrawide, in a dark or light theme, in English and Czech. |
 
 <table>
   <tr>
@@ -96,6 +98,18 @@ what they catch, and keep them running.
   <tr>
     <td width="50%"><img src="docs/screenshots/honeypot-activity.png" alt="A honeypot's Activity tab"><br><sub><b>Activity</b> — what one honeypot caught, by alert type</sub></td>
     <td width="50%"><img src="docs/screenshots/honeypot-monitoring.png" alt="A honeypot's Monitoring tab"><br><sub><b>Monitoring</b> — the Pi's own health over time</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/attackers.png" alt="The Attackers page"><br><sub><b>Attackers</b> — who is behind it, and how often</sub></td>
+    <td width="50%"><img src="docs/screenshots/dashboard-light.png" alt="The Dashboard in the light theme"><br><sub><b>Light theme</b> — or whatever your system is set to</sub></td>
+  </tr>
+</table>
+
+<table>
+  <tr>
+    <td width="33%"><img src="docs/screenshots/phone-dashboard.png" alt="The Dashboard on a phone"></td>
+    <td width="33%"><img src="docs/screenshots/phone-honeypots.png" alt="The honeypot list on a phone"></td>
+    <td width="33%"><img src="docs/screenshots/phone-events.png" alt="Events on a phone"></td>
   </tr>
 </table>
 
@@ -150,7 +164,8 @@ picture:
 | | |
 |---|---|
 | 🚀 [Installation](https://github.com/sparkycz1/honeypot-shelf/wiki/Installation) · [Configuration](https://github.com/sparkycz1/honeypot-shelf/wiki/Configuration) | Install, update, back up, reverse proxies, every setting |
-| 🍯 [Honeypot Management](https://github.com/sparkycz1/honeypot-shelf/wiki/Honeypot-Management) · [Initialize](https://github.com/sparkycz1/honeypot-shelf/wiki/Honeypot-Initialize) | Adding and provisioning honeypots, VPN, updates, events |
+| 🍯 [Honeypot Management](https://github.com/sparkycz1/honeypot-shelf/wiki/Honeypot-Management) · [Initialize](https://github.com/sparkycz1/honeypot-shelf/wiki/Honeypot-Initialize) | Adding and provisioning honeypots, VPN, updates, templates |
+| 🎯 [Events, attackers, blocklist](https://github.com/sparkycz1/honeypot-shelf/wiki/Events-and-Attackers) | What the honeypots caught, who did it, and how to block them |
 | 🔔 [Notifications](https://github.com/sparkycz1/honeypot-shelf/wiki/Notifications) · [Scheduling](https://github.com/sparkycz1/honeypot-shelf/wiki/Scheduling) | Alert rules and channels, scheduled tasks, maintenance windows |
 | 🔐 [Authentication & RBAC](https://github.com/sparkycz1/honeypot-shelf/wiki/Authentication-RBAC) · [Audit Log](https://github.com/sparkycz1/honeypot-shelf/wiki/Audit-Log) | Sign-in, companies and access levels, the tamper-evident log |
 | 🌐 [REST API](https://github.com/sparkycz1/honeypot-shelf/wiki/REST-API) | Tokens, every endpoint, examples |

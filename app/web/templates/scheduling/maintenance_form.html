@@ -46,7 +46,7 @@
           <input type="checkbox" name="honeypot_ids" value="{{ honeypot.id }}"
                  {{ 'checked' if honeypot.id | string in form.get('honeypot_ids', []) else '' }}>
           {{ honeypot.name }}
-          <span class="hint">({{ honeypot.companies | map(attribute="name") | join(", ") }})</span>
+          <span class="hint">({{ companies_shown(current_user, honeypot) | map(attribute="name") | join(", ") }})</span>
         </label>
       {% endfor %}
       <p class="hint">{{ t(request, "maintenance.scope_hint") }}</p>

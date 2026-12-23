@@ -21,6 +21,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.audit import log_event
 from app.auth.dependencies import get_api_token_user
+from app.auth.scope import companies_shown
+from app.db.honeypot_columns import honeypot_of
 from app.db.models.honeypot_event import HoneypotEvent
 from app.db.models.ignored_source import IgnoredSource
 from app.db.models.user import User
@@ -60,11 +62,13 @@ _EXPORT_FIELDS = (
 )
 
 
-def _event_to_dict(event: HoneypotEvent) -> dict[str, Any]:
+def _event_to_dict(user: User, event: HoneypotEvent) -> dict[str, Any]:
     return {
         "id": str(event.id),
         "honeypot_id": str(event.honeypot_id),
-        "companies": [{"id": str(c.id), "name": c.name} for c in event.honeypot.companies],
+        "companies": [
+            {"id": str(c.id), "name": c.name} for c in companies_shown(user, event.honeypot)
+        ],
         "event_type": event.event_type,
         "event_label": logtype_label(event.event_type),
         "occurred_at": event.occurred_at.isoformat(),
@@ -83,13 +87,13 @@ def _event_to_dict(event: HoneypotEvent) -> dict[str, Any]:
     }
 
 
-def _event_to_export_row(event: HoneypotEvent) -> dict[str, Any]:
+def _event_to_export_row(user: User, event: HoneypotEvent) -> dict[str, Any]:
     return {
         "id": str(event.id),
         "occurred_at": event.occurred_at.isoformat(),
         "received_at": event.received_at.isoformat(),
         "honeypot_id": str(event.honeypot_id),
-        "companies": "; ".join(c.name for c in event.honeypot.companies),
+        "companies": "; ".join(c.name for c in companies_shown(user, event.honeypot)),
         "event_type": event.event_type,
         "event_label": logtype_label(event.event_type),
         "src_ip": event.src_ip,
@@ -140,7 +144,7 @@ async def list_events_api(
     )
     events, has_older = await page_of_events(db, user, filters, page)
     return {
-        "events": [_event_to_dict(e) for e in events],
+        "events": [_event_to_dict(user, e) for e in events],
         "page": page,
         "has_older": has_older,
     }
@@ -188,9 +192,11 @@ async def export_response(
     links, which pass the filters of the page they are on."""
     return streamed_export.export_response(
         db,
-        apply_filters(select(HoneypotEvent), user, filters),
+        apply_filters(select(HoneypotEvent), user, filters).options(
+            honeypot_of(HoneypotEvent.honeypot)
+        ),
         keys=(HoneypotEvent.occurred_at, HoneypotEvent.id),
-        to_row=_event_to_export_row,
+        to_row=lambda event: _event_to_export_row(user, event),
         fields=_EXPORT_FIELDS,
         name="events",
         format=format,

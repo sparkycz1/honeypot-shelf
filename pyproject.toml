@@ -1,6 +1,6 @@
 [project]
 name = "honeypot-shelf"
-version = "0.92.0"
+version = "1.0.0"
 description = "Management and monitoring overview for a fleet of OpenCanary honeypots, across multiple companies"
 readme = "README.md"
 requires-python = ">=3.14"
@@ -83,11 +83,11 @@ dev = [
     "ruff>=0.17.8",
     "mypy>=2.5.0",
     "python-dotenv>=1.2.4",
-    "types-authlib>=1.9.12.20261220",
-    "types-croniter>=8.0.1.20261222",
+    "types-authlib>=1.9.12.20261223",
+    "types-croniter>=8.0.1.20261223",
     "types-ldap3>=2.9.13.20261220",
     "pyyaml>=6.0.5",
-    "types-pyyaml>=6.0.12.20261220",
+    "types-pyyaml>=6.0.12.20261223",
 ]
 # Coverage-guided fuzzing (`python -m fuzz.run`, `.github/workflows/fuzz.yml`).
 # Atheris ships Linux wheels only; `tests/test_fuzz_targets.py` runs the same

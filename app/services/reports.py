@@ -46,7 +46,7 @@ from app.db.models.notification_report import (
     ReportSection,
 )
 from app.db.models.user import User
-from app.i18n import Locale, get_locale, translate
+from app.i18n import Locale, country_name, get_locale, translate
 from app.services.attackers import Attacker, page_of_attackers
 from app.services.event_search import EventFilters, event_conditions
 from app.services.event_severity import LOGIN_TYPES
@@ -513,6 +513,7 @@ def render(data: ReportData, locale: Locale) -> tuple[str, str, str]:
         "data": data,
         "tr": tr,
         "number": _number,
+        "country": lambda code, name: country_name(locale, code, name),
         "percent": lambda value: f"{value} %".replace(".", "," if locale.code == "cs" else "."),
         "day": lambda value: _shown_day(value, locale),
         "event_label": lambda value: localized_logtype_label(tr, value),

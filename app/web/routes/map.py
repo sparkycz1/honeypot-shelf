@@ -45,6 +45,7 @@ from app.db.models.geoip_database import GeoipDatabase
 from app.db.models.honeypot_event import HoneypotEvent
 from app.db.models.user import User
 from app.db.session import get_db
+from app.i18n import Locale, country_name, get_locale
 from app.services.event_search import (
     RANGES,
     EventFilters,
@@ -87,8 +88,16 @@ _UNLOCATED_SOURCES_SCANNED = 100
 
 
 async def _build_map_context(
-    db: AsyncSession, user: User, *, range_key: str = "all", company_id: str = ""
+    db: AsyncSession,
+    user: User,
+    *,
+    locale: Locale | None = None,
+    range_key: str = "all",
+    company_id: str = "",
 ) -> dict[str, object]:
+    """`locale`: the viewer's, for country names; the REST API leaves it out
+    and always gets them in English."""
+    locale = locale or get_locale(None)
     filters = EventFilters(since=range_start(range_key), company_id=parse_uuid(company_id))
     # What the links to the Events page carry over.
     carried = {
@@ -147,7 +156,8 @@ async def _build_map_context(
             radius=dot_radius(row.event_count, max_count),
             label=(
                 f"{row.src_city_name + ', ' if row.src_city_name else ''}"
-                f"{row.src_country_name or row.src_country_code}: {row.event_count}"
+                f"{country_name(locale, row.src_country_code, row.src_country_name)}"
+                f": {row.event_count}"
             ),
             href="/events?"
             + urlencode(
@@ -164,7 +174,7 @@ async def _build_map_context(
     top_countries = [
         {
             "code": row.src_country_code,
-            "name": row.src_country_name or row.src_country_code,
+            "name": country_name(locale, row.src_country_code, row.src_country_name),
             "flag": country_flag(row.src_country_code),
             "count": row.event_count,
             "href": "/events?" + urlencode({"country": row.src_country_code, **carried}),
@@ -244,7 +254,9 @@ async def map_page(
     range: str = DEFAULT_RANGE,
     company_id: str = "",
 ) -> object:
-    context = await _build_map_context(db, user, range_key=range, company_id=company_id)
+    context = await _build_map_context(
+        db, user, locale=request.state.locale, range_key=range, company_id=company_id
+    )
     return templates.TemplateResponse(request, "map/index.html", context)
 
 
@@ -259,5 +271,7 @@ async def map_panel(
     """The live-refreshed content div's own fetch target (see
     map/index.html) — same query as the full page, rendering just the
     inner partial."""
-    context = await _build_map_context(db, user, range_key=range, company_id=company_id)
+    context = await _build_map_context(
+        db, user, locale=request.state.locale, range_key=range, company_id=company_id
+    )
     return templates.TemplateResponse(request, "partials/_map_content.html", context)

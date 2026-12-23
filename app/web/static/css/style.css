@@ -89,6 +89,12 @@
    moving between them in the menu doesn't shift everything sideways. */
 html { -webkit-text-size-adjust: 100%; scrollbar-gutter: stable; }
 
+/* A 4K screen used without any system scaling (a wall display): everything
+   is sized in rem, so one step here enlarges the whole page. */
+@media (min-width: 3000px) and (min-height: 1700px) {
+  html { font-size: 125%; }
+}
+
 body {
   margin: 0;
   /* Brand sheet: "Arial" everywhere except the logo (see .brand-logo
@@ -101,7 +107,10 @@ body {
   background: var(--color-bg);
   color: var(--color-text);
   line-height: 1.55;
-  font-size: 15px;
+  /* 15px, but following the browser's own text size and the 4K step below. */
+  font-size: 0.9375rem;
+  /* A long name or address breaks rather than widening the page. */
+  overflow-wrap: break-word;
 }
 
 /* Consistent focus ring everywhere, keyboard-only (no ring on mouse click) —
@@ -330,6 +339,7 @@ img.brand-mark-lg { object-fit: contain; }
 .search-page-form { display: flex; gap: var(--space-2); margin-bottom: var(--space-4); max-width: 640px; }
 .search-page-form input {
   flex: 1;
+  min-width: 0;
   background: var(--color-surface);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-sm);
@@ -391,7 +401,7 @@ img.brand-mark-lg { object-fit: contain; }
 }
 .theme-toggle:hover { background: var(--color-surface-raised); }
 
-@media (max-width: 820px) {
+@media (max-width: 1140px) {
   .site-header { padding: var(--space-3) var(--space-4); gap: var(--space-3); }
   .nav-toggle { display: block; }
   .nav-toggle-label { display: inline-flex; }
@@ -405,7 +415,7 @@ img.brand-mark-lg { object-fit: contain; }
     visibility: hidden;
     transition: max-height var(--transition-fast);
   }
-  .nav-toggle:checked ~ nav { max-height: 40rem; visibility: visible; }
+  .nav-toggle:checked ~ nav { max-height: 40rem; overflow-y: auto; visibility: visible; }
   .site-header nav a { padding: var(--space-3); border-radius: var(--radius-sm); }
   .nav-menu > summary { padding: var(--space-3); }
   .nav-menu-items {
@@ -516,8 +526,10 @@ img.brand-mark-lg { object-fit: contain; }
   font-size: 0.95rem;
 }
 
+/* Grows with the window instead of staying a narrow column on a 27" or an
+   ultrawide screen; the upper bound keeps rows readable. */
 .container {
-  max-width: 1080px;
+  max-width: clamp(67.5rem, 72vw, 100rem);
   margin: 0 auto;
   padding: var(--space-6) var(--space-5);
 }
@@ -527,7 +539,7 @@ img.brand-mark-lg { object-fit: contain; }
    Honeypots list, once its table grew a Tags column between Name and
    IP, started wrapping/crowding at the default width. */
 .container-wide {
-  max-width: 1400px;
+  max-width: clamp(87.5rem, 88vw, 150rem);
 }
 
 .site-footer {
@@ -753,6 +765,23 @@ img.brand-mark-lg { object-fit: contain; }
   min-width: 10rem;
   vertical-align: top;
 }
+/* On a phone two filters to a row, so the results start on the first
+   screen rather than below it. */
+@media (max-width: 640px) {
+  .search-form {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: center;
+  }
+  .search-form > * { width: 100%; min-width: 0; max-width: none; box-sizing: border-box; }
+  .search-form > input[type="search"],
+  .search-form > .search-form-label:has(input[type="checkbox"]),
+  .search-form:has(input[type="datetime-local"]) > button { grid-column: 1 / -1; }
+  .search-form > .button { text-align: center; }
+  .search-form-label:has(input[type="datetime-local"]) { display: block; }
+  .search-form-label input[type="datetime-local"] { display: block; width: 100%; min-width: 0; }
+}
+
 
 .search-form input:focus-visible,
 .search-form select:focus-visible { border-color: var(--color-accent); }
@@ -777,6 +806,9 @@ img.brand-mark-lg { object-fit: contain; }
   border: 1px solid var(--color-border);
   border-radius: var(--radius);
   margin-bottom: var(--space-4);
+  /* Screen-reader-only labels in it are absolutely positioned: without a
+     positioned box around them they widen the page, not the table. */
+  position: relative;
 }
 
 /* `display: block` on a <table> (needed for `overflow-x: auto` to let it
@@ -793,7 +825,7 @@ img.brand-mark-lg { object-fit: contain; }
    this file already uses; a normal desktop table instead relies on cell
    content wrapping (the default table-layout algorithm) to stay within
    its container without ever needing to overflow. */
-@media (max-width: 820px) {
+@media (max-width: 900px) {
   .data-table {
     display: block;
     overflow-x: auto;
@@ -845,6 +877,21 @@ img.brand-mark-lg { object-fit: contain; }
 .data-table th:has(input[type="checkbox"]) {
   width: 2.5rem;
   white-space: normal;
+}
+
+/* Between a phone and a full window the columns have to share: headers may
+   wrap and cells sit closer together. */
+@media (min-width: 641px) and (max-width: 1140px) {
+  .data-table th, .data-table td { padding-inline: 0.6rem; }
+  .data-table th:not([data-sort]) { white-space: normal; }
+  .data-table td .badge { white-space: normal; }
+}
+
+/* Several buttons in a row of a table: smaller, so a row stays one or two
+   lines high on a narrow window. On a phone (cards) they keep their size. */
+@media (min-width: 641px) {
+  .data-table td .button { padding: 0.3rem 0.6rem; font-size: 0.85rem; }
+  .data-table td:has(.inline-form) { min-width: 11rem; }
 }
 
 /* --- Badges --- */
@@ -1191,7 +1238,7 @@ img.brand-mark-lg { object-fit: contain; }
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
-  max-width: 480px;
+  max-width: 36rem;
 }
 
 .form.form-wide { max-width: none; }
@@ -1341,7 +1388,7 @@ img.brand-mark-lg { object-fit: contain; }
 
 .stat-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(7.75rem, 45%), 1fr));
   gap: var(--space-3);
   margin: var(--space-3) 0;
 }
@@ -1375,6 +1422,7 @@ code {
   background: var(--color-surface-raised);
   padding: 0.1em 0.4em;
   border-radius: 4px;
+  overflow-wrap: anywhere; /* a fingerprint or an .env name on a phone */
 }
 
 pre {
@@ -1435,6 +1483,7 @@ pre code { background: none; padding: 0; }
   border-radius: var(--radius);
 }
 .log-field {
+  max-width: 100%;
   display: flex;
   flex-direction: column;
   gap: 0.25rem;
@@ -1445,6 +1494,7 @@ pre code { background: none; padding: 0; }
 .log-field-grow { flex: 1 1 14rem; min-width: 0; }
 .log-field input,
 .log-field select {
+  max-width: 100%;
   background: var(--color-bg);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-sm);
@@ -1899,8 +1949,10 @@ a.htmx-request, .link-button.htmx-request { opacity: 0.6; cursor: progress; }
 .range-custom > summary { cursor: pointer; color: var(--color-muted); font-size: 0.88rem; }
 .range-custom[open] > summary { margin-bottom: var(--space-1); }
 .range-custom-form { display: flex; flex-wrap: wrap; align-items: end; gap: var(--space-2); }
-.range-custom-form label { display: flex; flex-direction: column; gap: 2px; font-size: 0.8rem; color: var(--color-muted); }
+.range-custom-form label { display: flex; flex-direction: column; min-width: 0; max-width: 100%; gap: 2px; font-size: 0.8rem; color: var(--color-muted); }
 .range-custom-form input {
+  max-width: 100%;
+  min-width: 0;
   background: var(--color-surface);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-sm);
@@ -1924,6 +1976,9 @@ a.htmx-request, .link-button.htmx-request { opacity: 0.6; cursor: progress; }
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--space-3);
   margin-bottom: var(--space-3);
+}
+@media (min-width: 2200px) {
+  .monitoring-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 @media (max-width: 1000px) {
   .monitoring-grid { grid-template-columns: minmax(0, 1fr); }
@@ -2071,6 +2126,7 @@ a.htmx-request, .link-button.htmx-request { opacity: 0.6; cursor: progress; }
 
 /* Full-width table cards (systemd services, containers, S.M.A.R.T.). */
 .monitoring-table-wrap {
+  position: relative;
   overflow-x: auto;
   max-height: 32rem;
   overflow-y: auto;
@@ -2107,7 +2163,9 @@ th[data-sort][aria-sort="descending"]::after { content: " \2193"; color: var(--c
 }
 
 /* Monitoring tables: a state select next to the filter box; failed rows stand out. */
-.table-tools { display: flex; gap: 0.5rem; flex-wrap: wrap; align-items: center; }
+.table-tools {
+  min-width: 0;
+  max-width: 100%; display: flex; gap: 0.5rem; flex-wrap: wrap; align-items: center; }
 .data-table tr.row-failed td { background: color-mix(in srgb, var(--color-danger) 8%, transparent); }
 .data-table tr.row-failed td:first-child { box-shadow: inset 3px 0 0 var(--color-danger); }
 
@@ -2211,7 +2269,7 @@ th[data-sort][aria-sort="descending"]::after { content: " \2193"; color: var(--c
    the tick box on the left, the header keeping only "select all", and
    only the columns marked `col-card` besides name, status and updates
    (the rest are a click away on the honeypot's own page). --- */
-@media (max-width: 760px) {
+@media (max-width: 900px) {
   .honeypot-table {
     display: block;
     overflow-x: visible;
@@ -2220,7 +2278,7 @@ th[data-sort][aria-sort="descending"]::after { content: " \2193"; color: var(--c
   }
   .honeypot-table thead, .honeypot-table thead tr { display: block; }
   .honeypot-table thead th { display: none; border: 0; background: none; }
-  .honeypot-table thead th:first-child { display: block; padding: 0 0 var(--space-2) var(--space-4); }
+  .honeypot-table thead th:first-child { display: block; width: auto; text-transform: none; padding: 0 0 var(--space-2) var(--space-4); }
   .honeypot-table tbody { display: grid; gap: var(--space-3); }
   .honeypot-table tbody tr {
     display: grid;
@@ -2244,6 +2302,82 @@ th[data-sort][aria-sort="descending"]::after { content: " \2193"; color: var(--c
   .honeypot-table tbody td.col-optional { display: none; }
   .honeypot-table tbody td.col-optional.col-card { display: block; }
   .bulk-bar-danger { margin-left: 0; padding-left: 0; border-left: 0; }
+}
+
+/* "Select all" says so only where the table turned into cards and the box
+   stands alone above them. */
+.select-all { display: inline-flex; align-items: center; gap: var(--space-2); }
+.select-all span { display: none; }
+@media (max-width: 640px) { .table-cards .select-all span { display: inline; } }
+@media (max-width: 900px) { .honeypot-table .select-all span { display: inline; } }
+
+.name-with-icon { display: inline-flex; align-items: center; gap: var(--space-1); }
+.panel > .form + .form { margin-top: var(--space-5); }
+.form fieldset, .panel fieldset {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+}
+.panel > * + h3 { margin-top: var(--space-5); }
+
+/* Any other table of more than two columns, on a phone (table-cards.js adds
+   the class and copies each column's name into `data-label`). */
+@media (max-width: 640px) {
+  .table-cards { display: block; overflow-x: visible; border: 0; background: none; }
+  .table-cards thead, .table-cards thead tr { display: block; }
+  .table-cards thead th { display: none; border: 0; background: none; }
+  .table-cards thead th:has(input[type="checkbox"]) { display: block; width: auto; text-transform: none; padding: 0 0 var(--space-2) var(--space-3); }
+  .table-cards tbody { display: grid; gap: var(--space-3); }
+  .table-cards tbody tr {
+    position: relative;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-2) var(--space-3);
+    padding: var(--space-3);
+    background: var(--color-surface);
+    border: 1px solid var(--color-border-strong);
+    border-radius: var(--radius);
+  }
+  .table-cards tbody tr:nth-child(even) { background: var(--color-surface); }
+  .table-cards tbody tr > * {
+    display: block;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+  .table-cards tbody tr > [data-label]::before {
+    content: attr(data-label);
+    display: block;
+    color: var(--color-muted);
+    font-size: 0.75rem;
+    font-weight: 400;
+  }
+  /* What the row is about, and its buttons, take the whole width. */
+  .table-cards tbody tr > :first-child:not(:has(input[type="checkbox"])),
+  .table-cards tbody tr > :first-child:has(input[type="checkbox"]) + *,
+  .table-cards tbody tr > [colspan],
+  .table-cards tbody tr > :has(.button, button) { grid-column: 1 / -1; }
+  .table-cards tbody tr > .cell-empty { display: none; }
+  .table-cards .badge { white-space: normal; }
+  .monitoring-table-wrap:has(> .table-cards) { max-height: none; border: 0; }
+  .table-cards tbody tr > :first-child:has(> input[type="checkbox"]) {
+    position: absolute;
+    top: var(--space-3);
+    right: var(--space-3);
+    width: auto;
+  }
+  .table-cards tbody tr > :first-child:has(> input[type="checkbox"])::before { content: none; }
+
+  /* The second row of the header: the search box takes what is left. */
+  .site-header-user { flex: 1 0 100%; }
+  .site-search { flex: 1; }
+  .site-search input, .site-search input:focus-visible { width: 100%; }
+
+  /* One row of tabs that scrolls, not three rows before the page starts. */
+  .tab-nav { flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; }
+  .tab-nav a { flex: none; margin-bottom: 0; }
 }
 
 /* --- Manufacturer picker next to a MAC address field --- */

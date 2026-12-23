@@ -20,12 +20,12 @@ from fastapi import APIRouter, Depends, Form, HTTPException, Request, Response, 
 from fastapi.responses import RedirectResponse
 from sqlalchemy import ColumnElement, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
 
 from app.auth.dependencies import get_current_user
 from app.auth.scope import can_write_honeypot, visible_company_ids, writable_company_ids
 from app.core.app_settings import get_or_create_app_settings
 from app.core.csrf import get_or_create_csrf_token, set_csrf_cookie, verify_csrf
+from app.db.honeypot_columns import honeypot_of, without_details
 from app.db.models.company import Company
 from app.db.models.company_snapshot import CompanySnapshot
 from app.db.models.honeypot import Honeypot
@@ -75,7 +75,15 @@ async def _build_dashboard_context(
     honeypot_query = select(Honeypot)
     if company_ids is not None:
         honeypot_query = honeypot_query.where(Honeypot.companies.any(Company.id.in_(company_ids)))
-    honeypots = (await db.execute(honeypot_query.order_by(Honeypot.name))).scalars().all()
+    honeypots = (
+        (
+            await db.execute(
+                honeypot_query.options(*without_details(*attention.READS)).order_by(Honeypot.name)
+            )
+        )
+        .scalars()
+        .all()
+    )
 
     offline_after = offline_cutoff()
     online_count = sum(1 for h in honeypots if is_online(h.last_seen_at, cutoff=offline_after))
@@ -113,7 +121,7 @@ async def _build_dashboard_context(
     recent_query = (
         select(HoneypotEvent)
         .where(HoneypotEvent.ignored.is_(False))
-        .options(selectinload(HoneypotEvent.honeypot))
+        .options(honeypot_of(HoneypotEvent.honeypot))
         .order_by(HoneypotEvent.occurred_at.desc())
         .limit(_RECENT_EVENTS_LIMIT)
     )

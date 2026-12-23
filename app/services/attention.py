@@ -62,6 +62,9 @@ KINDS = (
     Kind("update_check_failed", Severity.WARN, "/updates", maintenance=True),
 )
 _BY_KEY = {kind.key: kind for kind in KINDS}
+# The large columns the problems are read from: what `without_details` has
+# to keep for honeypots handed to `entries`.
+READS = (Honeypot.disk_forecast, Honeypot.health_announced, Honeypot.readiness_missing)
 
 
 def _keys(honeypot: Honeypot, cutoff: datetime) -> set[str]:

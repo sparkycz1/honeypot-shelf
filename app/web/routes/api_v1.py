@@ -68,6 +68,7 @@ from app.audit import log_event
 from app.auth.dependencies import get_api_token_user, require_api_superadmin, require_api_write
 from app.auth.scope import (
     can_write_honeypot,
+    companies_shown,
     companies_visible_to,
     has_company_access,
     honeypots_visible_to,
@@ -77,6 +78,7 @@ from app.auth.scope import (
 )
 from app.core.app_settings import get_or_create_app_settings
 from app.core.security import encrypt_secret
+from app.db.honeypot_columns import honeypot_of, without_details
 from app.db.models.audit_log import AuditOutcome
 from app.db.models.company import Company
 from app.db.models.honeypot import AuthMethod, Honeypot
@@ -99,6 +101,7 @@ from app.services import (
     update_batches,
     watched_files,
 )
+from app.services.company_stats import count_company_links, honeypot_counts
 from app.services.honeypot_actions import (
     send_power_to_honeypots,
     trigger_check_updates,
@@ -167,7 +170,7 @@ def _isoformat(value: datetime | None) -> str | None:
     return value.isoformat() if value is not None else None
 
 
-def _honeypot_to_dict(honeypot: Honeypot) -> dict[str, object]:
+def _honeypot_to_dict(user: User, honeypot: Honeypot) -> dict[str, object]:
     return {
         "id": str(honeypot.id),
         "name": honeypot.name,
@@ -178,7 +181,7 @@ def _honeypot_to_dict(honeypot: Honeypot) -> dict[str, object]:
         # A honeypot can belong to any number of companies now (including
         # none) — "company"/"company_id" (singular) are gone; every API
         # consumer reads "companies" instead.
-        "companies": [{"id": str(c.id), "name": c.name} for c in honeypot.companies],
+        "companies": [{"id": str(c.id), "name": c.name} for c in companies_shown(user, honeypot)],
         "description": honeypot.description,
         "runbook": honeypot.runbook,
         "tags": [tag.name for tag in honeypot.tags],
@@ -235,19 +238,19 @@ _MAINTENANCE_FIELDS = (
 
 def _honeypot_for(user: User, honeypot: Honeypot) -> dict[str, object]:
     """`_honeypot_to_dict` as `user` may see it."""
-    data = _honeypot_to_dict(honeypot)
+    data = _honeypot_to_dict(user, honeypot)
     if not can_write_honeypot(user, honeypot):
         for key in _MAINTENANCE_FIELDS:
             data[key] = None
     return data
 
 
-def _company_to_dict(company: Company) -> dict[str, object]:
+def _company_to_dict(company: Company, honeypot_count: int) -> dict[str, object]:
     return {
         "id": str(company.id),
         "name": company.name,
         "notes": company.notes,
-        "honeypot_count": len(company.honeypots),
+        "honeypot_count": honeypot_count,
     }
 
 
@@ -299,11 +302,15 @@ async def _get_honeypot_or_404(honeypot_id: uuid.UUID, db: AsyncSession, user: U
     return honeypot
 
 
-async def _get_company_or_404(company_id: uuid.UUID, db: AsyncSession, user: User) -> Company:
+async def _get_company_or_404(
+    company_id: uuid.UUID, db: AsyncSession, user: User, *, with_honeypots: bool = False
+) -> Company:
+    """`with_honeypots` for what acts on the company's honeypots; otherwise
+    `company.honeypots` is not loaded."""
     query = companies_visible_to(user)
-    result = await db.execute(
-        query.options(selectinload(Company.honeypots)).where(Company.id == company_id)
-    )
+    if with_honeypots:
+        query = query.options(selectinload(Company.honeypots))
+    result = await db.execute(query.where(Company.id == company_id))
     company = result.scalar_one_or_none()
     if company is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Company not found.")
@@ -315,7 +322,7 @@ async def _get_writable_company_or_404(
 ) -> Company:
     """`_get_company_or_404`, then 403 for a company this account may only
     read — for the company-wide updates and power actions."""
-    company = await _get_company_or_404(company_id, db, user)
+    company = await _get_company_or_404(company_id, db, user, with_honeypots=True)
     if not has_company_access(user, company.id, write=True):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Read-only access.")
     return company
@@ -389,7 +396,11 @@ async def attention_api(
     honeypots that have it — the Dashboard's list. Acknowledged honeypots
     are left out; updates and reboots are listed only for honeypots the
     account may write."""
-    honeypots = await db.execute(honeypots_visible_to(user).order_by(Honeypot.name))
+    honeypots = await db.execute(
+        honeypots_visible_to(user)
+        .options(*without_details(*attention.READS))
+        .order_by(Honeypot.name)
+    )
     return attention.as_dicts(attention.entries(user, honeypots.scalars().all()))
 
 
@@ -434,7 +445,7 @@ async def package_search_api(
     visible_ids = honeypots_writable_by(user).with_only_columns(Honeypot.id)
     query = (
         select(HoneypotPackage)
-        .options(selectinload(HoneypotPackage.honeypot))
+        .options(honeypot_of(HoneypotPackage.honeypot))
         .where(
             HoneypotPackage.name.ilike(f"%{q.strip()}%"),
             HoneypotPackage.honeypot_id.in_(visible_ids),
@@ -465,12 +476,13 @@ async def export_honeypot_config_api(
     return await export_honeypot_config(db, user)
 
 
-@router.post("/honeypots/config/import", dependencies=[_manage_honeypots])
+@router.post("/honeypots/config/import", dependencies=[Depends(require_api_superadmin)])
 async def import_honeypot_config_api(
     request: Request, payload: HoneypotConfigExport, db: AsyncSession = Depends(get_db)
 ) -> dict[str, object]:
     """The API equivalent of `POST /honeypots/config/import` — same
-    conflict-handling/security policy, see `app.services.honeypot_config`."""
+    conflict-handling/security policy, see `app.services.honeypot_config`.
+    Superadmin-only: it creates companies and reaches any of them by name."""
     result = await import_honeypot_config(db, payload)
     await log_event(
         db,
@@ -744,7 +756,7 @@ async def create_honeypot_api(
         target_id=honeypot.id,
         target_label=honeypot.name,
     )
-    return _honeypot_to_dict(honeypot)
+    return _honeypot_for(user, honeypot)
 
 
 @router.put("/honeypots/{honeypot_id}", dependencies=[_manage_honeypots])
@@ -813,7 +825,7 @@ async def update_honeypot_api(
         target_label=honeypot.name,
         details={"connection_target_changed": connection_target_changed},
     )
-    return _honeypot_to_dict(honeypot)
+    return _honeypot_for(user, honeypot)
 
 
 class _ConfirmDelete(BaseModel):
@@ -1006,7 +1018,7 @@ async def refresh_facts_api(
     )
     if error is not None:
         raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=error)
-    return _honeypot_to_dict(honeypot)
+    return _honeypot_for(user, honeypot)
 
 
 @router.post("/honeypots/{honeypot_id}/refresh-packages", dependencies=[_manage_honeypots])
@@ -1836,9 +1848,9 @@ async def list_companies_api(
     db: AsyncSession = Depends(get_db),
     user: User = Depends(get_api_token_user),
 ) -> list[dict[str, object]]:
-    query = (companies_visible_to(user)).options(selectinload(Company.honeypots))
-    result = await db.execute(query)
-    return [_company_to_dict(g) for g in result.scalars().all()]
+    result = await db.execute(companies_visible_to(user))
+    counts = await honeypot_counts(db)
+    return [_company_to_dict(c, counts.get(c.id, 0)) for c in result.scalars().all()]
 
 
 @router.post(
@@ -1868,7 +1880,7 @@ async def create_company_api(
         target_id=company.id,
         target_label=company.name,
     )
-    return _company_to_dict(company)
+    return _company_to_dict(company, 0)
 
 
 @router.get("/companies/{company_id}", dependencies=[_view_companies])
@@ -1876,7 +1888,8 @@ async def get_company_api(
     company_id: uuid.UUID, db: AsyncSession = Depends(get_db),
     user: User = Depends(get_api_token_user),
 ) -> dict[str, object]:
-    return _company_to_dict(await _get_company_or_404(company_id, db, user))
+    company = await _get_company_or_404(company_id, db, user)
+    return _company_to_dict(company, (await count_company_links(db, company.id))[0])
 
 
 @router.get("/companies/{company_id}/members", dependencies=[_view_companies])
@@ -1884,8 +1897,8 @@ async def list_company_members_api(
     company_id: uuid.UUID, db: AsyncSession = Depends(get_db),
     user: User = Depends(get_api_token_user),
 ) -> list[dict[str, object]]:
-    company = await _get_company_or_404(company_id, db, user)
-    return [_honeypot_to_dict(h) for h in company.honeypots]
+    company = await _get_company_or_404(company_id, db, user, with_honeypots=True)
+    return [_honeypot_for(user, h) for h in company.honeypots]
 
 
 @router.put("/companies/{company_id}", dependencies=[_manage_companies])
@@ -1917,7 +1930,7 @@ async def update_company_api(
         target_id=company.id,
         target_label=company.name,
     )
-    return _company_to_dict(company)
+    return _company_to_dict(company, (await count_company_links(db, company.id))[0])
 
 
 @router.delete("/companies/{company_id}", dependencies=[_manage_companies])
@@ -1927,8 +1940,7 @@ async def delete_company_api(
 ) -> Response:
     company = await _get_company_or_404(company_id, db, user)
     company_name = company.name
-    honeypot_count = len(company.honeypots)
-    member_count = len(company.memberships)
+    honeypot_count, member_count = await count_company_links(db, company.id)
     # Only removes *links* — this company's `CompanyMembership` and
     # `honeypot_companies` rows — never a honeypot or user account itself.
     # See app/web/routes/companies.py's delete_company for the full

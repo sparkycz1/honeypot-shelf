@@ -18,10 +18,11 @@ from jinja2 import pass_context
 from jinja2.runtime import Context
 from markupsafe import Markup
 
-from app.auth.scope import can_write_honeypot
+from app.auth.scope import can_write_honeypot, companies_shown
 from app.core.config import get_settings
 from app.core.version import APP_VERSION, get_git_commit
 from app.i18n import DEFAULT_LOCALE_CODE, get_locale, translate_message
+from app.i18n import country_name as _country_name
 from app.i18n import translate as _translate
 from app.services import acknowledgements, attention, honeypot_status, ui_theme
 from app.services.geoip_display import country_flag, is_internal_address
@@ -337,6 +338,14 @@ templates.env.globals["geoip_flag"] = country_flag
 templates.env.globals["is_internal_ip"] = is_internal_address
 
 
+def country_name(request: Request, code: str | None, name: str | None) -> str:
+    """A country in the viewer's language; GeoIP only knows it in English."""
+    return _country_name(getattr(request.state, "locale", None) or get_locale(None), code, name)
+
+
+templates.env.globals["country_name"] = country_name
+
+
 def strategy_label(request: Request, value: str | None) -> str:
     """An update run's strategy the way the forms name it."""
     key = f"updates.strategy.{value}"
@@ -350,4 +359,5 @@ templates.env.globals["strategy_label"] = strategy_label
 # Packages and pending updates are shown only for a honeypot the viewer may
 # write — a read-only account watches the honeypot, it does not maintain it.
 templates.env.globals["can_write_honeypot"] = can_write_honeypot
+templates.env.globals["companies_shown"] = companies_shown
 templates.env.globals["reboot_hint_packages"] = reboot_hint_packages

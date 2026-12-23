@@ -30,7 +30,7 @@
 
     <label for="device_name">{{ t(request, "initialize.field.device_name") }}</label>
     <input type="text" id="device_name" name="device_name" required maxlength="63"
-           placeholder="e.g. acme-honey1" value="{{ device_name or '' }}">
+           placeholder="{{ t(request, 'initialize.field.device_name_placeholder') }}" value="{{ device_name or '' }}">
     <p class="hint">{{ t(request, "initialize.field.device_name_hint") }}</p>
 
     <label for="username">{{ t(request, "initialize.field.username") }}</label>

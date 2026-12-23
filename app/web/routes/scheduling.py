@@ -28,10 +28,11 @@ from sqlalchemy.orm import selectinload
 
 from app.audit import log_event
 from app.auth.dependencies import get_current_user, require_write
-from app.auth.scope import has_company_access, honeypots_visible_to
+from app.auth.scope import companies_shown, has_company_access, honeypots_visible_to
 from app.core.config import get_settings
 from app.core.csrf import get_or_create_csrf_token, set_csrf_cookie, verify_csrf
 from app.core.timezones import is_valid_timezone, timezone_names, zone
+from app.db.honeypot_columns import names_only
 from app.db.models.audit_log import AuditOutcome
 from app.db.models.honeypot import Honeypot
 from app.db.models.scheduled_task import ScheduledTask
@@ -68,7 +69,9 @@ async def _get_task_or_404(task_id: uuid.UUID, db: AsyncSession, user: User) -> 
 
 
 async def _get_honeypots(db: AsyncSession, user: User) -> list[Honeypot]:
-    result = await db.execute(honeypots_visible_to(user).order_by(Honeypot.name))
+    result = await db.execute(
+        honeypots_visible_to(user).options(*names_only()).order_by(Honeypot.name)
+    )
     return list(result.scalars().all())
 
 
@@ -135,7 +138,8 @@ def _resolve_owner_company_id(
     user: User, target_honeypot: Honeypot | None, raw_form: dict[str, str]
 ) -> uuid.UUID | None:
     """The company a new/edited schedule belongs to: a honeypot-targeted
-    schedule inherits its honeypot's company when it has exactly one
+    schedule inherits its honeypot's company when it has exactly one the
+    account belongs to
     (unambiguous, the common case); with zero or several, the submitted
     `owner_company_id` is required and validated against that honeypot's
     actual companies. An ALL_HONEYPOTS schedule uses the current user's
@@ -155,7 +159,7 @@ def _resolve_owner_company_id(
         return parsed if parsed in allowed else None
 
     if target_honeypot is not None:
-        honeypot_company_ids = {c.id for c in target_honeypot.companies}
+        honeypot_company_ids = {c.id for c in companies_shown(user, target_honeypot)}
         if len(honeypot_company_ids) == 1:
             return next(iter(honeypot_company_ids))
         return _parsed(raw_form.get("owner_company_id", ""), honeypot_company_ids)
@@ -245,11 +249,18 @@ async def new_scheduled_task_form(
 
 
 async def _load_target_honeypot(
-    db: AsyncSession, target_honeypot_id: uuid.UUID | None
+    db: AsyncSession, user: User, target_honeypot_id: uuid.UUID | None
 ) -> Honeypot | None:
+    """The chosen honeypot; one `user` can't see is refused in the same
+    words as one that doesn't exist."""
     if target_honeypot_id is None:
         return None
-    return await db.get(Honeypot, target_honeypot_id)
+    honeypot = await db.scalar(
+        honeypots_visible_to(user).where(Honeypot.id == target_honeypot_id)
+    )
+    if honeypot is None:
+        raise ValueError("Unknown honeypot.")
+    return honeypot
 
 
 @router.post("", dependencies=[_write, Depends(verify_csrf)])
@@ -264,7 +275,7 @@ async def create_scheduled_task(
     payload: ScheduledTaskCreate | None = None
     try:
         target_type, target_honeypot_id = decode_target(raw_form.get("target", ""))
-        target_honeypot = await _load_target_honeypot(db, target_honeypot_id)
+        target_honeypot = await _load_target_honeypot(db, current_user, target_honeypot_id)
         owner_company_id = _resolve_owner_company_id(current_user, target_honeypot, raw_form)
         payload = ScheduledTaskCreate(
             name=raw_form.get("name", ""),
@@ -388,7 +399,7 @@ async def update_scheduled_task(
     payload: ScheduledTaskCreate | None = None
     try:
         target_type, target_honeypot_id = decode_target(raw_form.get("target", ""))
-        target_honeypot = await _load_target_honeypot(db, target_honeypot_id)
+        target_honeypot = await _load_target_honeypot(db, current_user, target_honeypot_id)
         owner_company_id = _resolve_owner_company_id(current_user, target_honeypot, raw_form)
         payload = ScheduledTaskCreate(
             name=raw_form.get("name", ""),

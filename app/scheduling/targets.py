@@ -67,7 +67,11 @@ async def resolve_target_honeypots(db: AsyncSession, task: ScheduledTask) -> lis
         if task.target_honeypot_id is None:
             return []
         honeypot = await db.get(Honeypot, task.target_honeypot_id)
-        return [honeypot] if honeypot is not None else []
+        # A honeypot that has since left the schedule's company is no longer
+        # that company's to restart or update.
+        if honeypot is None or task.owner_company_id not in {c.id for c in honeypot.companies}:
+            return []
+        return [honeypot]
 
     return []
 

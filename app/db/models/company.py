@@ -55,13 +55,15 @@ class Company(Base):
     # deleting the company deletes these membership rows, never the users
     # themselves (a user may hold membership elsewhere, or none at all).
     memberships: Mapped[list[CompanyMembership]] = relationship(
-        back_populates="company", cascade="all, delete-orphan", lazy="selectin"
+        back_populates="company", cascade="all, delete-orphan", lazy="raise"
     )
     # Every honeypot attached to this company — plain many-to-many, no
     # per-row data (see `app.db.models.honeypot_company`). Detaching a
-    # honeypot from its last company does not delete the honeypot.
+    # honeypot from its last company does not delete the honeypot. Never
+    # loaded by accident: a page that lists companies would otherwise fetch
+    # every honeypot of each one. Ask for it with `selectinload`, or count.
     honeypots: Mapped[list[Honeypot]] = relationship(
-        secondary=honeypot_companies, back_populates="companies", lazy="selectin"
+        secondary=honeypot_companies, back_populates="companies", lazy="raise"
     )
 
     @property

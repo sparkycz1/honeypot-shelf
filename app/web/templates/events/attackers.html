@@ -76,7 +76,7 @@
               <td class="cell-nowrap"><a href="/events/source/{{ attacker.src_ip | urlencode }}">{{ attacker.src_ip }}</a></td>
               <td>
                 {% if attacker.country_code %}
-                  {{ geoip_flag(attacker.country_code) }} {{ attacker.country_name or attacker.country_code }}
+                  {{ geoip_flag(attacker.country_code) }} {{ country_name(request, attacker.country_code, attacker.country_name) }}
                 {% elif is_internal_ip(attacker.src_ip) %}
                   {{ t(request, "events.internal_network") }}
                 {% endif %}

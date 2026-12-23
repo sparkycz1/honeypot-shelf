@@ -167,9 +167,46 @@ def _open(page: Any, path: str) -> None:
     assert page.problems == [], f"{path}: {page.problems}"
 
 
+# The usual shapes of a window: a small phone up to a 4K and an ultrawide
+# screen, with a phone held sideways, a tablet and half a screen between.
+SIZES = [
+    (320, 568),
+    (390, 844),
+    (768, 1024),
+    (844, 390),
+    (960, 1080),
+    (1280, 720),
+    (1920, 1080),
+    (3440, 1440),
+    (3840, 2160),
+]
+
+
+def _assert_fits(page: Any, path: str) -> None:
+    """No size makes the page itself scroll sideways. Something wide (a
+    table, a log) scrolls inside its own box instead."""
+    for width, height in SIZES:
+        page.set_viewport_size({"width": width, "height": height})
+        extra = page.evaluate(
+            "document.documentElement.scrollWidth - document.documentElement.clientWidth"
+        )
+        assert extra <= 0, f"{path} is {extra}px too wide at {width}x{height}"
+
+
 @pytest.mark.parametrize("path", PAGES)
 def test_page_loads_without_browser_errors(page: Any, path: str) -> None:
     _open(page, path)
+    if path != "/api":  # Swagger UI lays itself out
+        _assert_fits(page, path)
+
+
+def test_a_table_becomes_cards_on_a_phone(page: Any) -> None:
+    page.set_viewport_size({"width": 390, "height": 844})
+    _open(page, "/companies")
+    cell = page.locator(".table-cards tbody td[data-label]").nth(1)
+    label = cell.evaluate("cell => getComputedStyle(cell, '::before').content")
+    assert cell.get_attribute("data-label") in label
+    assert page.locator(".table-cards tbody tr").first.evaluate("row => row.role") == "row"
 
 
 def _first_href(page: Any, list_path: str, prefix: str) -> str:
@@ -196,6 +233,7 @@ def test_honeypot_tabs_load_without_browser_errors(page: Any) -> None:
     # Not Terminal or Config: both open an SSH session to the honeypot.
     for tab in ("", "/monitoring", "/status", "/history", "/updates", "/logs", "/files"):
         _open(page, honeypot + tab)
+        _assert_fits(page, tab or "overview")
 
 
 def test_detail_pages_load_without_browser_errors(page: Any) -> None:

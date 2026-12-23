@@ -45,7 +45,7 @@
     <table class="data-table">
       <thead>
         <tr>
-          <th><input type="checkbox" data-select-all="user_ids" form="bulk-actions-form" aria-label="{{ t(request, 'users.list.select_all_aria') }}"></th>
+          <th><label class="select-all"><input type="checkbox" data-select-all="user_ids" form="bulk-actions-form" aria-label="{{ t(request, 'users.list.select_all_aria') }}"><span aria-hidden="true">{{ t(request, 'users.list.select_all_aria') }}</span></label></th>
           <th>{{ t(request, "users.field.username") }}</th>
           <th>{{ t(request, "account.profile.access") }}</th>
           <th>{{ t(request, "users.field.auth_provider") }}</th>
@@ -95,13 +95,13 @@
 
     <div class="page-header-actions" id="bulk-actions-bar">
       <span class="hint">{{ t(request, "users.list.with_selected") }}</span>
-      <select name="company_id" form="bulk-actions-form" aria-label="{{ t(request, 'users.list.bulk_company_aria') }}">
+      <select class="inline-select" name="company_id" form="bulk-actions-form" aria-label="{{ t(request, 'users.list.bulk_company_aria') }}">
         <option value="">{{ t(request, "users.list.bulk_company_placeholder") }}</option>
         {% for company in companies %}
           <option value="{{ company.id }}">{{ company.name }}</option>
         {% endfor %}
       </select>
-      <select name="access_level" form="bulk-actions-form" aria-label="{{ t(request, 'users.list.bulk_access_level_aria') }}">
+      <select class="inline-select" name="access_level" form="bulk-actions-form" aria-label="{{ t(request, 'users.list.bulk_access_level_aria') }}">
         {% for level in access_levels %}
           <option value="{{ level.value }}">{{ t(request, "users.field.access_level_read_write") if level.value == "read_write" else t(request, "users.field.access_level_read_only") }}</option>
         {% endfor %}

@@ -16,13 +16,14 @@ from fastapi.responses import RedirectResponse
 from pydantic import ValidationError
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import aliased, selectinload
+from sqlalchemy.orm import aliased
 
 from app.audit import log_event
-from app.auth.dependencies import get_current_user
+from app.auth.dependencies import get_current_user, require_superadmin
 from app.auth.reauth import recent_auth_or_back_to
 from app.auth.scope import (
     can_write_honeypot,
+    companies_shown,
     honeypots_visible_to,
     honeypots_writable_by,
     writable_honeypots_by_ids,
@@ -30,6 +31,7 @@ from app.auth.scope import (
 from app.core.config import get_settings
 from app.core.csrf import get_or_create_csrf_token, set_csrf_cookie, verify_csrf
 from app.core.security import encrypt_secret
+from app.db.honeypot_columns import honeypot_of, without_details
 from app.db.models.audit_log import AuditOutcome
 from app.db.models.company import Company
 from app.db.models.honeypot import AuthMethod, Honeypot
@@ -172,7 +174,8 @@ async def list_honeypots(
 
     offset = (page - 1) * _HONEYPOT_LIST_PAGE_SIZE
     result = await db.execute(
-        query.order_by(attention.problems_first(current_user), Honeypot.name, Honeypot.id)
+        query.options(*without_details(*attention.READS))
+        .order_by(attention.problems_first(current_user), Honeypot.name, Honeypot.id)
         .offset(offset)
         .limit(_HONEYPOT_LIST_PAGE_SIZE + 1)
     )
@@ -303,7 +306,7 @@ async def delete_honeypot_view(
     return RedirectResponse(url="/honeypots", status_code=status.HTTP_303_SEE_OTHER)
 
 
-@router.get("/new")
+@router.get("/new", dependencies=[need_manage])
 async def new_honeypot_form(
     request: Request,
     db: AsyncSession = Depends(get_db),
@@ -443,7 +446,7 @@ async def create_honeypot(
     return RedirectResponse(url=f"/honeypots/{honeypot.id}", status_code=status.HTTP_303_SEE_OTHER)
 
 
-@router.get("/import")
+@router.get("/import", dependencies=[need_manage])
 async def import_honeypots_form(request: Request) -> Response:
     csrf_token, new_cookie = get_or_create_csrf_token(request)
     response = templates.TemplateResponse(
@@ -561,7 +564,9 @@ _INVENTORY_CSV_FIELDS = (
 )
 
 
-def _inventory_row(honeypot: Honeypot, *, with_updates: bool) -> dict[str, object]:
+def _inventory_row(user: User, honeypot: Honeypot) -> dict[str, object]:
+    with_updates = can_write_honeypot(user, honeypot)
+
     def iso(value: datetime | None) -> str:
         return value.isoformat() if value else ""
 
@@ -576,7 +581,7 @@ def _inventory_row(honeypot: Honeypot, *, with_updates: bool) -> dict[str, objec
         "name": csv_safe(honeypot.name),
         "ip_address": honeypot.ip_address or "",
         "hostname": csv_safe(honeypot.discovered_hostname or ""),
-        "companies": csv_safe(", ".join(company.name for company in honeypot.companies)),
+        "companies": csv_safe(", ".join(c.name for c in companies_shown(user, honeypot))),
         "tags": csv_safe(", ".join(tag.name for tag in honeypot.tags)),
         "status": status_label,
         "os_version": csv_safe(honeypot.os_version or ""),
@@ -643,15 +648,14 @@ async def export_honeypot_inventory(
     query = apply_tag_filter(query, tag, tag_mode)
     if (wanted := attention.status_filter(status_)) is not None:
         query = query.where(attention.matches_status(current_user, wanted))
-    honeypots = list((await db.execute(query.order_by(Honeypot.name))).scalars().all())
+    result = await db.execute(query.options(*without_details()).order_by(Honeypot.name))
+    honeypots = list(result.scalars().all())
 
     buffer = io.StringIO()
     writer = csv.DictWriter(buffer, fieldnames=_INVENTORY_CSV_FIELDS)
     writer.writeheader()
     for honeypot in honeypots:
-        writer.writerow(
-            _inventory_row(honeypot, with_updates=can_write_honeypot(current_user, honeypot))
-        )
+        writer.writerow(_inventory_row(current_user, honeypot))
 
     await log_event(
         db,
@@ -734,7 +738,9 @@ async def export_honeypot_config_endpoint(
     )
 
 
-@router.get("/config/import")
+# Superadmin-only: a configuration creates companies, and puts honeypots into
+# any company it names.
+@router.get("/config/import", dependencies=[Depends(require_superadmin)])
 async def import_honeypot_config_form(request: Request) -> Response:
     csrf_token, new_cookie = get_or_create_csrf_token(request)
     response = templates.TemplateResponse(
@@ -747,7 +753,7 @@ async def import_honeypot_config_form(request: Request) -> Response:
     return response
 
 
-@router.post("/config/import", dependencies=[need_manage, Depends(verify_csrf)])
+@router.post("/config/import", dependencies=[Depends(require_superadmin), Depends(verify_csrf)])
 async def import_honeypot_config_submit(
     request: Request, db: AsyncSession = Depends(get_db), json_text: str = Form("")
 ) -> Response:
@@ -824,7 +830,7 @@ async def package_search(
         visible_ids = honeypots_writable_by(current_user).with_only_columns(Honeypot.id)
         query = (
             select(HoneypotPackage)
-            .options(selectinload(HoneypotPackage.honeypot))
+            .options(honeypot_of(HoneypotPackage.honeypot))
             .where(
                 HoneypotPackage.name.ilike(f"%{q.strip()}%"),
                 HoneypotPackage.honeypot_id.in_(visible_ids),

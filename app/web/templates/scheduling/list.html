@@ -40,7 +40,7 @@
               {% elif task.target_type.value == 'honeypot' %}
                 {{ t(request, "scheduling.form.honeypot_option", name=task.target_honeypot.name if task.target_honeypot else t(request, "scheduling.list.deleted")) }}
               {% else %}
-                {{ t(request, "scheduling.form.company_option", name=task.target_group.name if task.target_group else t(request, "scheduling.list.deleted")) }}
+                {{ t(request, "scheduling.form.company_option", name=task.owner_company.name if task.owner_company else t(request, "scheduling.list.deleted")) }}
               {% endif %}
             </td>
             <td>{{ action_labels.get(task.action, task.action) }}</td>

@@ -27,7 +27,7 @@
           <td>
             {{ entry.ip_address or '—' }}
             {% if entry.source_country_code %}
-              <span class="hint">{{ geoip_flag(entry.source_country_code) }} {{ entry.source_country_name }}</span>
+              <span class="hint">{{ geoip_flag(entry.source_country_code) }} {{ country_name(request, entry.source_country_code, entry.source_country_name) }}</span>
             {% endif %}
           </td>
           <td><code>{{ entry.action }}</code></td>

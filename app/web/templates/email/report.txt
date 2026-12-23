@@ -61,7 +61,7 @@
 
 {{ tr("report.section.countries") }}
 {% for code, name, count in data.countries %}
-- {{ name }}: {{ number(count) }}
+- {{ country(code, name) }}: {{ number(count) }}
 {% endfor %}
 {% endif %}
 {% if data.types %}

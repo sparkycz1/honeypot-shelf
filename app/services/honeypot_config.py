@@ -46,7 +46,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.auth.scope import companies_visible_to, honeypots_visible_to
+from app.auth.scope import companies_shown, companies_visible_to, honeypots_visible_to
 from app.db.models.company import Company
 from app.db.models.honeypot import AuthMethod, Honeypot
 from app.db.models.user import User
@@ -86,7 +86,7 @@ async def export_honeypot_config(db: AsyncSession, user: User) -> HoneypotConfig
             port=h.port,
             username=h.username,
             auth_method=h.auth_method,
-            companies=sorted(c.name for c in h.companies),
+            companies=sorted(c.name for c in companies_shown(user, h)),
             location=h.location,
             description=h.description,
             runbook=h.runbook,

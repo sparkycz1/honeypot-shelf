@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "partials/_liveness.html" import liveness_badges %}
 {% from "partials/_tabnav.html" import render as render_tabnav %}
 
 {% block title %}{{ t(request, "companies.all.title") }} — Honeypot Shelf{% endblock %}
@@ -57,13 +58,7 @@
               {% endif %}
             </td>
             <td>
-              {% if honeypot.is_reachable is none %}
-                <span class="badge badge-warn">unknown</span>
-              {% elif honeypot.is_reachable %}
-                <span class="badge badge-ok">online</span>
-              {% else %}
-                <span class="badge badge-error">offline</span>
-              {% endif %}
+              {{ liveness_badges(request, honeypot) }}
             </td>
             <td>{% include "partials/honeypot_update_status_cell.html" %}</td>
           </tr>

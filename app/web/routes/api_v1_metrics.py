@@ -29,7 +29,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 from app.auth.dependencies import get_api_token_user
-from app.auth.scope import can_write_honeypot, honeypots_visible_to, visible_company_ids
+from app.auth.scope import can_write_honeypot, companies_shown, honeypots_visible_to
+from app.db.honeypot_columns import without_details
 from app.db.models.honeypot import Honeypot
 from app.db.models.honeypot_event import HoneypotEvent
 from app.db.models.honeypot_monitoring_sample import HoneypotMonitoringSample
@@ -86,7 +87,10 @@ async def metrics_api(
     honeypots = list(
         (
             await db.execute(
-                honeypots_visible_to(user).where(Honeypot.is_active).order_by(Honeypot.name)
+                honeypots_visible_to(user)
+                .where(Honeypot.is_active)
+                .options(*without_details())
+                .order_by(Honeypot.name)
             )
         ).scalars()
     )
@@ -114,15 +118,10 @@ async def metrics_api(
         # The rest is still worth having, and a missing metric is something
         # Prometheus can alert on (`absent()`).
         logger.warning("Metrics: Redis did not answer", exc_info=True)
-    company_ids = visible_company_ids(user)
     readings = [
         prometheus_metrics.HoneypotReading(
             honeypot=honeypot,
-            companies=[
-                company.name
-                for company in honeypot.companies
-                if company_ids is None or company.id in company_ids
-            ],
+            companies=[company.name for company in companies_shown(user, honeypot)],
             writable=can_write_honeypot(user, honeypot),
             sample=samples.get(honeypot.id),
             events_24h=events.get(honeypot.id, 0),

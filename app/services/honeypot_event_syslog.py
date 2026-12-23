@@ -41,8 +41,11 @@ from app.services.opencanary_logtypes import logtype_label
 from app.services.syslog_transport import SyslogProtocol, send_syslog
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
     from sqlalchemy.ext.asyncio import AsyncSession
 
+    from app.db.models.company import Company
     from app.db.models.honeypot import Honeypot
     from app.db.models.honeypot_event import HoneypotEvent
 
@@ -55,7 +58,11 @@ _FACILITY_SECURITY = 4
 _SEVERITY_WARNING = 4  # every alert is treated the same severity — OpenCanary itself reports none.
 
 
-def _rfc5424_message(event: HoneypotEvent, honeypot: Honeypot) -> str:
+def _rfc5424_message(
+    event: HoneypotEvent, honeypot: Honeypot, companies: Sequence[Company]
+) -> str:
+    """`companies`: the ones to name — a company's own collector gets only
+    its own name, never who else the honeypot is shared with."""
     pri = _FACILITY_SECURITY * 8 + _SEVERITY_WARNING
     timestamp = event.occurred_at.strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
     hostname = socket.gethostname() or "-"
@@ -64,7 +71,7 @@ def _rfc5424_message(event: HoneypotEvent, honeypot: Honeypot) -> str:
         "event": "honeypot_alert",
         "id": str(event.id),
         "timestamp": timestamp,
-        "companies": [c.name for c in honeypot.companies],
+        "companies": [c.name for c in companies],
         "honeypot": honeypot.name,
         "honeypot_ip": honeypot.ip_address,
         "type": event.event_type,
@@ -106,15 +113,13 @@ async def forward_honeypot_event_to_syslog(
     other. A no-op entirely if none are set up (including an unattached
     honeypot with no companies at all). Never raises — see this module's
     own docstring for why."""
-    message = _rfc5424_message(event, honeypot)
-
     for company in honeypot.companies:
         if company.syslog_enabled and company.syslog_host:
             await _send(
                 company.syslog_host,
                 company.syslog_port,
                 company.syslog_protocol,
-                message,
+                _rfc5424_message(event, honeypot, [company]),
                 target_label=f"company {company.name!r}",
             )
 
@@ -124,6 +129,6 @@ async def forward_honeypot_event_to_syslog(
             app_settings.fleet_alert_syslog_host,
             app_settings.fleet_alert_syslog_port,
             app_settings.fleet_alert_syslog_protocol,
-            message,
+            _rfc5424_message(event, honeypot, honeypot.companies),
             target_label="fleet-wide",
         )

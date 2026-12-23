@@ -42,7 +42,7 @@ def _make_trio() -> tuple[Company, Honeypot, HoneypotEvent]:
 
 def test_rfc5424_message_body_is_valid_json_with_alert_fields():
     _company, honeypot, event = _make_trio()
-    message = _rfc5424_message(event, honeypot)
+    message = _rfc5424_message(event, honeypot, honeypot.companies)
     header, _, body = message.rpartition(" - ")
     assert header.startswith("<")
     parsed = json.loads(body)

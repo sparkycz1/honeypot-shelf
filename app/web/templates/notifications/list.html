@@ -65,14 +65,15 @@
           </tr>
         </thead>
         <tbody>
+          {# A rule outlives its owner's access: only what they see now is named. #}
           {% for rule in rules %}
             <tr>
               <td>{{ rule.name }}</td>
               <td>
                 {% if rule.scope.value == 'company' %}
-                  {{ t(request, "notifications.rule.scope_company") }}: {{ rule.companies | map(attribute="name") | join(", ") if rule.companies else '—' }}
+                  {{ t(request, "notifications.rule.scope_company") }}: {{ rule.companies | select("in", companies) | map(attribute="name") | join(", ") or '—' }}
                 {% else %}
-                  {{ t(request, "notifications.rule.scope_honeypot") }}: {{ rule.honeypots | map(attribute="name") | join(", ") if rule.honeypots else '—' }}
+                  {{ t(request, "notifications.rule.scope_honeypot") }}: {{ rule.honeypots | select("in", honeypots) | map(attribute="name") | join(", ") or '—' }}
                 {% endif %}
               </td>
               <td>
@@ -133,9 +134,9 @@
                 {% if report.scope == 'all' %}
                   {{ t(request, "notifications.reports.scope_all") }}
                 {% elif report.scope == 'company' %}
-                  {{ t(request, "notifications.rule.scope_company") }}: {{ report.companies | map(attribute="name") | join(", ") or '—' }}
+                  {{ t(request, "notifications.rule.scope_company") }}: {{ report.companies | select("in", companies) | map(attribute="name") | join(", ") or '—' }}
                 {% else %}
-                  {{ t(request, "notifications.rule.scope_honeypot") }}: {{ report.honeypots | map(attribute="name") | join(", ") or '—' }}
+                  {{ t(request, "notifications.rule.scope_honeypot") }}: {{ report.honeypots | select("in", honeypots) | map(attribute="name") | join(", ") or '—' }}
                 {% endif %}
               </td>
               <td>

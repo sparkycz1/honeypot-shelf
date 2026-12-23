@@ -25,17 +25,17 @@ from app.auth.scope import (
 )
 from app.core.app_settings import get_or_create_app_settings
 from app.core.csrf import get_or_create_csrf_token, set_csrf_cookie, verify_csrf
+from app.db.honeypot_columns import names_only, without_details
 from app.db.models.audit_log import AuditOutcome
 from app.db.models.company import Company
 from app.db.models.company_membership import CompanyMembership
 from app.db.models.honeypot import Honeypot
-from app.db.models.honeypot_company import honeypot_companies
 from app.db.models.honeypot_tag import Tag
 from app.db.models.honeypot_update_run import HoneypotUpdateRun
 from app.db.models.user import AccessLevel, User
 from app.db.session import get_db
 from app.schemas.company import CompanyCreate
-from app.services.company_stats import compute_company_stats
+from app.services.company_stats import compute_company_stats, count_company_links, honeypot_counts
 from app.services.honeypot_status import offline_cutoff
 from app.services.syslog_transport import DEFAULT_SYSLOG_PORT, SyslogProtocol
 from app.web.honeypot_search import honeypot_search_clause
@@ -87,47 +87,11 @@ async def _get_company_or_404(company_id: uuid.UUID, db: AsyncSession, user: Use
     """The company, or a 404 — including when it exists but is outside `user`'s
     company scope. 404 rather than 403, same convention as
     `app/web/routes/honeypots.py`'s `_get_honeypot_or_404`."""
-    query = companies_visible_to(user)
-    result = await db.execute(
-        query.options(selectinload(Company.honeypots)).where(Company.id == company_id)
-    )
+    result = await db.execute(companies_visible_to(user).where(Company.id == company_id))
     company = result.scalar_one_or_none()
     if company is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Company not found.")
     return company
-
-
-async def _all_visible_honeypots(db: AsyncSession, user: User) -> list[Honeypot]:
-    """Every honeypot `user` can see — what the "All honeypots" virtual company
-    means for this account.
-
-    For an unrestricted account that is literally the whole fleet, exactly as
-    before. For a restricted one it is their companies' honeypots and nothing
-    else: acting on "all honeypots" must never reach past the boundary, and
-    the page would be lying if it counted honeypots the account can't open.
-    (Scheduling is the one place where "All honeypots" is refused outright
-    instead of narrowed — a *stored* schedule outlives the scope that
-    created it. See `app/web/routes/scheduling.py`.)"""
-    query = honeypots_visible_to(user)
-    result = await db.execute(query)
-    return list(result.scalars().all())
-
-
-async def _get_company_member_counts(db: AsyncSession) -> dict[uuid.UUID, int]:
-    """One cheap aggregate query, not `selectinload(Company.honeypots)` —
-    the list page only ever needs *how many* honeypots are in each company, not
-    the honeypots themselves. At fleet sizes in the hundreds/thousands,
-    eagerly loading every honeypot row (with its facts/package-count JSON
-    columns) just to call `len()` on it turns one page view into loading the
-    entire `honeypots` table."""
-    result = await db.execute(
-        select(honeypot_companies.c.company_id, func.count())
-        .group_by(honeypot_companies.c.company_id)
-    )
-    # Not simplified to dict(result.all()) (C416) — mypy doesn't see a
-    # SQLAlchemy Row as the tuple[UUID, int] dict() needs under strict
-    # mode, whereas unpacking it in a comprehension type-checks cleanly.
-    return {company_id: count for company_id, count in result.all()}  # noqa: C416
 
 
 async def _build_companies_list_context(
@@ -141,7 +105,7 @@ async def _build_companies_list_context(
         )
     result = await db.execute(query.order_by(Company.name))
     companies = result.scalars().all()
-    member_counts = await _get_company_member_counts(db)
+    member_counts = await honeypot_counts(db)
     all_honeypots_count = await count_visible_honeypots(db, current_user)
     return {
         "companies": companies,
@@ -306,7 +270,10 @@ async def all_honeypots_company(
 
     offset = (page - 1) * _HONEYPOT_LIST_PAGE_SIZE
     result = await db.execute(
-        query.order_by(Honeypot.name).offset(offset).limit(_HONEYPOT_LIST_PAGE_SIZE + 1)
+        query.options(*without_details())
+        .order_by(Honeypot.name)
+        .offset(offset)
+        .limit(_HONEYPOT_LIST_PAGE_SIZE + 1)
     )
     honeypots = list(result.scalars().all())
     has_more = len(honeypots) > _HONEYPOT_LIST_PAGE_SIZE
@@ -462,7 +429,9 @@ async def company_detail(
         members_query = members_query.where(honeypot_search_clause(q))
     if tag.strip():
         members_query = members_query.where(Honeypot.tags.any(Tag.name == tag.strip().lower()))
-    result = await db.execute(members_query.order_by(Honeypot.name))
+    result = await db.execute(
+        members_query.options(*without_details()).order_by(Honeypot.name)
+    )
     honeypots = result.scalars().all()
 
     users_result = await db.execute(
@@ -485,14 +454,14 @@ async def company_detail(
         )
     ).scalar_one()
 
-    member_honeypot_ids = {h.id for h in honeypots}
     member_user_ids = {u.id for u in users}
     attachable_honeypots_result = await db.execute(
-        honeypots_visible_to(current_user).order_by(Honeypot.name)
+        honeypots_visible_to(current_user)
+        .where(~Honeypot.companies.any(Company.id == company_id))
+        .options(*names_only())
+        .order_by(Honeypot.name)
     )
-    attachable_honeypots = [
-        h for h in attachable_honeypots_result.scalars().all() if h.id not in member_honeypot_ids
-    ]
+    attachable_honeypots = attachable_honeypots_result.scalars().all()
     attachable_users_result = await db.execute(select(User).order_by(User.username))
     attachable_users = [
         u
@@ -811,8 +780,7 @@ async def delete_company(
 ) -> Response:
     company = await _get_company_or_404(company_id, db, current_user)
     company_name = company.name
-    honeypot_count = len(company.honeypots)
-    member_count = len(company.memberships)
+    honeypot_count, member_count = await count_company_links(db, company.id)
     # Unlike the old single-company model (and unlike debcontrol's own
     # `group_id`-is-nullable orphaning), deleting a Company now only ever
     # removes *links* — its `CompanyMembership` rows and its

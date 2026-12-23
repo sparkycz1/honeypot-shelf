@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+
 import pytest
 
 from app import i18n
@@ -61,3 +63,24 @@ def test_translate_substitutes_kwargs():
     en = i18n.get_locale("en")
     result = i18n.translate(en, "nav.switch_theme", theme="dark")
     assert "dark" in result
+
+
+def test_a_country_reads_in_the_viewers_language():
+    czech, english = i18n.get_locale("cs"), i18n.get_locale("en")
+    assert i18n.country_name(czech, "DE", "Germany") == "Německo"
+    assert i18n.country_name(english, "DE", "Germany") == "Germany"
+    # Not in the language file: GeoIP's own name, then the bare code.
+    assert i18n.country_name(czech, "ZZ", "Somewhere") == "Somewhere"
+    assert i18n.country_name(czech, "ZZ", None) == "ZZ"
+
+
+def test_a_translation_keeps_the_html_of_the_english_text() -> None:
+    """Same tags with the same attributes: a quotation mark "corrected"
+    inside a link breaks the link."""
+    english = i18n.get_locale("en").strings
+    for locale in i18n.available_locales():
+        for key, text in locale.strings.items():
+            if key in english:
+                assert sorted(re.findall(r"<[^>]+>", text)) == sorted(
+                    re.findall(r"<[^>]+>", english[key])
+                ), f"{locale.code}: {key}"

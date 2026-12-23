@@ -16,9 +16,9 @@ from collections.abc import Iterable
 
 from sqlalchemy import CursorResult, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
 
 from app.auth.scope import visible_company_ids
+from app.db.honeypot_columns import without_details
 from app.db.models.honeypot import Honeypot
 from app.db.models.honeypot_event import HoneypotEvent
 from app.db.models.ignored_source import IgnoredSource
@@ -114,7 +114,7 @@ async def reapply(db: AsyncSession) -> int:
     not the number of events."""
     changed = 0
     honeypots = (
-        await db.execute(select(Honeypot).options(selectinload(Honeypot.companies)))
+        await db.execute(select(Honeypot).options(*without_details()))
     ).scalars()
     for honeypot in list(honeypots):
         networks = await networks_for(db, honeypot)

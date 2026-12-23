@@ -44,7 +44,7 @@
         {% for honeypot in honeypots %}
           <label class="checkbox-row">
             <input type="checkbox" name="honeypot_ids" value="{{ honeypot.id }}" {% if honeypot.id | string in chosen %}checked{% endif %}>
-            <span>{{ honeypot.name }} <span class="hint">{{ honeypot.companies | map(attribute="name") | join(", ") }}</span></span>
+            <span>{{ honeypot.name }} <span class="hint">{{ companies_shown(current_user, honeypot) | map(attribute="name") | join(", ") }}</span></span>
           </label>
         {% else %}
           <p class="hint">{{ t(request, "canary_templates.no_honeypots") }}</p>

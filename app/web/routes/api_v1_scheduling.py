@@ -17,7 +17,7 @@ from sqlalchemy.orm import selectinload
 
 from app.audit import log_event
 from app.auth.dependencies import get_api_token_user, require_api_write
-from app.auth.scope import has_company_access
+from app.auth.scope import companies_shown, has_company_access, honeypots_visible_to
 from app.core.config import get_settings
 from app.core.timezones import is_valid_timezone, zone
 from app.db.models.honeypot import Honeypot
@@ -79,17 +79,21 @@ async def _resolve_owner_company_id(
     db: AsyncSession, user: User, payload: ScheduledTaskCreate
 ) -> uuid.UUID:
     """The company a schedule belongs to: a honeypot-targeted schedule
-    inherits its honeypot's company when it has exactly one
+    inherits its honeypot's company when it has exactly one the account
+    belongs to
     (`payload.owner_company_id` ignored in that case — never trust the
     client to have kept it in sync with the honeypot); with zero or
     several, `payload.owner_company_id` is required and validated against
     that honeypot's actual companies. An ALL_HONEYPOTS schedule uses
     `payload.owner_company_id` as submitted."""
     if payload.target_honeypot_id is not None:
-        honeypot = await db.get(Honeypot, payload.target_honeypot_id)
+        # One the account can't see gets the same answer as one that isn't there.
+        honeypot = await db.scalar(
+            honeypots_visible_to(user).where(Honeypot.id == payload.target_honeypot_id)
+        )
         if honeypot is None:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Unknown honeypot.")
-        honeypot_company_ids = {c.id for c in honeypot.companies}
+        honeypot_company_ids = {c.id for c in companies_shown(user, honeypot)}
         if len(honeypot_company_ids) == 1:
             return next(iter(honeypot_company_ids))
         if payload.owner_company_id not in honeypot_company_ids:

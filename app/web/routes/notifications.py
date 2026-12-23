@@ -26,6 +26,7 @@ from app.auth.scope import can_see_honeypot, companies_visible_to, honeypots_vis
 from app.core.app_settings import get_or_create_app_settings
 from app.core.csrf import get_or_create_csrf_token, set_csrf_cookie, verify_csrf
 from app.core.security import encrypt_secret
+from app.db.honeypot_columns import names_only
 from app.db.models.company import Company
 from app.db.models.honeypot import Honeypot
 from app.db.models.notification_log import NotificationChannel, NotificationLog
@@ -59,7 +60,9 @@ async def _visible_companies(db: AsyncSession, user: User) -> list[Company]:
 
 
 async def _visible_honeypots(db: AsyncSession, user: User) -> list[Honeypot]:
-    result = await db.execute(honeypots_visible_to(user).order_by(Honeypot.name))
+    result = await db.execute(
+        honeypots_visible_to(user).options(*names_only()).order_by(Honeypot.name)
+    )
     return list(result.scalars().all())
 
 
@@ -98,22 +101,21 @@ async def _get_own_rule(
     return rule
 
 
-async def _representative_honeypot(db: AsyncSession, rule: NotificationRule) -> Honeypot | None:
+async def _representative_honeypot(
+    db: AsyncSession, user: User, rule: NotificationRule
+) -> Honeypot | None:
     """A real `Honeypot` to render a "Send test" preview against — the
-    alphabetically-first of `rule.honeypots` for a honeypot-scoped rule, or
-    the alphabetically-first honeypot currently in any of `rule.companies`
-    for a company-scoped one (`None` if none of them has a honeypot yet)."""
+    alphabetically-first one the rule covers and its owner can see now (a
+    rule outlives their access), `None` if there is none."""
+    query = honeypots_visible_to(user)
     if rule.scope == NotificationScope.HONEYPOT:
-        return rule.honeypots[0] if rule.honeypots else None
-    company_ids = [company.id for company in rule.companies]
-    if not company_ids:
-        return None
-    result = await db.execute(
-        select(Honeypot)
-        .where(Honeypot.companies.any(Company.id.in_(company_ids)))
-        .order_by(Honeypot.name)
-        .limit(1)
-    )
+        query = query.where(Honeypot.id.in_([honeypot.id for honeypot in rule.honeypots]))
+    else:
+        own = {company.id for company in rule.companies}
+        if not user.sees_every_company:
+            own &= user.company_ids()
+        query = query.where(Honeypot.companies.any(Company.id.in_(own)))
+    result = await db.execute(query.order_by(Honeypot.name).limit(1))
     return result.scalars().first()
 
 
@@ -639,7 +641,7 @@ async def send_test(
     assert user is not None
     rule = await _get_own_rule(db, user, rule_id, with_user=True)
 
-    honeypot = await _representative_honeypot(db, rule)
+    honeypot = await _representative_honeypot(db, user, rule)
     error: str | None
     if honeypot is None:
         error = "That company has no honeypot yet to send a test notification for."

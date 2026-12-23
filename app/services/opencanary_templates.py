@@ -26,6 +26,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.auth.scope import honeypots_writable_by, writable_honeypots_by_ids
+from app.db.honeypot_columns import without_details
 from app.db.models.honeypot import Honeypot
 from app.db.models.opencanary_deployment import DeploymentStatus, OpenCanaryDeployment
 from app.db.models.user import User
@@ -188,7 +189,7 @@ async def deployable_honeypots(db: AsyncSession, user: User) -> list[Honeypot]:
     """What `user` may apply a template to: writable, with a confirmed key."""
     result = await db.execute(
         honeypots_writable_by(user)
-        .options(selectinload(Honeypot.companies), selectinload(Honeypot.tags))
+        .options(*without_details())
         .where(Honeypot.host_key_fingerprint.is_not(None))
         .order_by(Honeypot.name)
     )
