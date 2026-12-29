@@ -20,6 +20,7 @@ from starlette.datastructures import FormData
 
 from app.audit import log_event
 from app.auth.dependencies import get_current_user
+from app.auth.rate_limit import SENDS_LIMIT_MESSAGE, may_send_by_hand
 from app.core.app_settings import get_or_create_app_settings
 from app.core.csrf import get_or_create_csrf_token, set_csrf_cookie, verify_csrf
 from app.core.timezones import is_valid_timezone, timezone_names
@@ -368,10 +369,13 @@ SEND_ERRORS = {
     "smtp": "E-mail is not set up on this instance.",
     "address": "Your account has no e-mail address, so enter where to send the report.",
     "empty": "The report covers no honeypot you can see.",
+    "limit": SENDS_LIMIT_MESSAGE,
 }
 
 
-async def queue_now(db: AsyncSession, user: User, report: NotificationReport) -> str | None:
+async def queue_now(
+    request: Request, db: AsyncSession, user: User, report: NotificationReport
+) -> str | None:
     """Send the report right away, whatever its schedule. The `SEND_ERRORS`
     code of what stops it, or None once it is queued."""
     app_settings = await get_or_create_app_settings(db)
@@ -381,19 +385,22 @@ async def queue_now(db: AsyncSession, user: User, report: NotificationReport) ->
         return "address"
     if not await reports.covered_honeypots(db, user, report):
         return "empty"
+    if not await may_send_by_hand(request.app.state.redis, user.id):
+        return "limit"
     tasks.send_report.delay(str(report.id), datetime.now(UTC).isoformat(), manual=True)
     return None
 
 
 @router.post("/{report_id}/send", dependencies=[Depends(verify_csrf)])
 async def send_report_now(
+    request: Request,
     report_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ) -> Response:
     user = await _fresh_user(db, current_user)
     report = await get_own_report(db, user, report_id)
-    error = await queue_now(db, user, report)
+    error = await queue_now(request, db, user, report)
     query = f"report_error={error}" if error else "report_sent=1"
     return RedirectResponse(f"{_LIST_URL}?{query}", status_code=status.HTTP_303_SEE_OTHER)
 

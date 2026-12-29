@@ -388,6 +388,6 @@ def test_netbird_version_is_pinned_in_env_not_in_the_dockerfile() -> None:
     dockerfile = (_ROOT / "Dockerfile").read_text(encoding="utf-8")
     assert "ARG NETBIRD_VERSION\n" in dockerfile
     assert "ARG NETBIRD_VERSION=" not in dockerfile
-    assert "\nNETBIRD_VERSION=0.85.2\n" in (_ROOT / ".env.example").read_text(encoding="utf-8")
+    assert "\nNETBIRD_VERSION=0.86.1\n" in (_ROOT / ".env.example").read_text(encoding="utf-8")
     compose = (_ROOT / "docker-compose.yml").read_text(encoding="utf-8")
     assert "NETBIRD_VERSION: ${NETBIRD_VERSION:?" in compose

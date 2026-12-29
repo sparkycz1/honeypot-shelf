@@ -20,7 +20,7 @@ expect (the older Office 365 connector webhooks are being retired).
 
 **SSRF**: unlike debcontrol, a rule here is self-service — any logged-in
 user can set one up — so every user-supplied URL goes through
-`app.services.webhook.validate_webhook_url` (public addresses only) when
+`app.services.webhook.post_public_url` (public addresses only) when
 the rule is saved and again right before sending, and redirects are never
 followed. Telegram and Pushover only ever talk to their own fixed hosts.
 `send(...)` returns an error message (or `None`) and never raises — a
@@ -36,7 +36,7 @@ from urllib.parse import urlsplit, urlunsplit
 import httpx2
 
 from app.db.models.notification_channel import NotificationChannel
-from app.services.webhook import UnsafeWebhookTargetError, redact_url, validate_webhook_url
+from app.services.webhook import UnsafeWebhookTargetError, post_public_url, redact_url
 
 C = NotificationChannel
 
@@ -214,11 +214,13 @@ async def send(
             high_priority=high_priority,
         )
         if channel in URL_CHANNELS:
-            # Self-service rules: a user-supplied URL is re-checked at send
-            # time too (a DNS answer can change after the rule was saved).
-            await asyncio.to_thread(validate_webhook_url, target)
-        async with httpx2.AsyncClient(timeout=_TIMEOUT_SECONDS, follow_redirects=False) as client:
-            response = await client.post(target, **kwargs)
+            # A URL the user typed in: only ever to a public address.
+            response = await asyncio.to_thread(post_public_url, target, **kwargs)
+        else:
+            async with httpx2.AsyncClient(
+                timeout=_TIMEOUT_SECONDS, follow_redirects=False
+            ) as client:
+                response = await client.post(target, **kwargs)
         if response.status_code >= 300:
             return f"HTTP {response.status_code}"
         return None

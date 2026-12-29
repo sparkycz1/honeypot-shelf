@@ -113,3 +113,34 @@ async def test_an_ordinary_account_is_not_sent_anywhere(client: Any) -> None:
     page = await client.get("/account")
     assert page.status_code == 200
     assert "set by an administrator" not in page.text
+
+
+@pytest.mark.asyncio
+async def test_the_current_password_cannot_be_guessed_from_a_session(
+    client: Any, login_as: Any, db_session_factory: Any
+) -> None:
+    """Wrong ones lock the account like at the sign-in form; from then on
+    not even the right one is accepted."""
+    user = await _sign_in_with_admin_set_password(client, login_as, db_session_factory)
+    csrf = _csrf((await client.get("/account/password")).text)
+
+    def attempt(current: str) -> Any:
+        return client.post(
+            "/account/password",
+            data={
+                "csrf_token": csrf,
+                "current_password": current,
+                "new_password": _OWN,
+                "confirm_password": _OWN,
+            },
+        )
+
+    for n in range(5):
+        assert (await attempt(f"guess-{n}-of-the-password")).status_code == 422
+    locked = await attempt(_FROM_ADMIN)
+    assert "Too many failed attempts" in locked.text
+    async with db_session_factory() as db:
+        stored = await db.get(User, user.id)
+        assert stored is not None and stored.is_locked_out
+        assert stored.password_hash is not None
+        assert verify_password(stored.password_hash, _FROM_ADMIN)

@@ -22,6 +22,7 @@ from starlette.datastructures import FormData
 
 from app.audit import log_event
 from app.auth.dependencies import get_current_user
+from app.auth.rate_limit import SENDS_LIMIT_MESSAGE, may_send_by_hand
 from app.auth.scope import can_see_honeypot, companies_visible_to, honeypots_visible_to
 from app.core.app_settings import get_or_create_app_settings
 from app.core.csrf import get_or_create_csrf_token, set_csrf_cookie, verify_csrf
@@ -246,7 +247,7 @@ async def list_notification_rules(
         test_sent=bool(test_sent),
         test_error=test_error or None,
         report_sent=bool(report_sent),
-        report_error=report_error if report_error in ("smtp", "address", "empty") else "",
+        report_error=report_error if report_error in ("smtp", "address", "empty", "limit") else "",
     )
 
 
@@ -649,6 +650,8 @@ async def send_test(
         target = resolve_target(rule)
         if not target:
             error = "No destination (email address, URL or recipient) is set for this rule."
+        elif not await may_send_by_hand(request.app.state.redis, user.id):
+            error = SENDS_LIMIT_MESSAGE
         else:
             app_settings = await get_or_create_app_settings(db)
             error = await send_test_notification(

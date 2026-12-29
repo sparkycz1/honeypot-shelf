@@ -18,6 +18,7 @@ queue involvement whatsoever.
 
 from __future__ import annotations
 
+import uuid
 from typing import Protocol
 
 
@@ -44,3 +45,20 @@ async def check_rate_limit(
     current = await redis.incr(key)
     await redis.expire(key, window_seconds, nx=True)
     return current <= limit
+
+
+# Sends somebody starts by hand ("Send test", "Send now"), whose recipient
+# can be any address: enough to try a channel out, too few to flood a mailbox.
+SENDS_BY_HAND = 15
+_SENDS_WINDOW_SECONDS = 600
+SENDS_LIMIT_MESSAGE = "Too many messages sent by hand — try again in a few minutes."
+
+
+async def may_send_by_hand(redis: _RedisLike, user_id: uuid.UUID) -> bool:
+    """Counts one more such send of this account, web and API together."""
+    return await check_rate_limit(
+        redis,
+        f"rate_limit:send_by_hand:{user_id}",
+        limit=SENDS_BY_HAND,
+        window_seconds=_SENDS_WINDOW_SECONDS,
+    )

@@ -21,7 +21,7 @@
     <div class="alert alert-ok"><p>{{ t(request, "notifications.saved_notice") }}</p></div>
   {% endif %}
   {% if test_error %}
-    <div class="alert alert-error"><p>{{ t(request, "notifications.test.failed", error=test_error) }}</p></div>
+    <div class="alert alert-error"><p>{{ t(request, "notifications.test.failed", error=message_text(request, test_error)) }}</p></div>
   {% elif test_sent %}
     <div class="alert alert-ok"><p>{{ t(request, "notifications.test.sent") }}</p></div>
   {% endif %}

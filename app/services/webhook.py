@@ -21,26 +21,28 @@ could point a webhook at an internal-only address (a cloud metadata
 endpoint, another container on the compose network, localhost) and use
 the `worker` container as an open network probe/relay.
 `validate_webhook_url` resolves the hostname and rejects anything that
-isn't a public, routable address — checked both when a rule is saved
-(fail fast, readable error) and again here at send time (defends against
-a DNS answer changing between the two, a classic SSRF rebind).
+isn't a public, routable address, when a rule is saved (fail fast,
+readable error) and again at send time. Three ways around it are closed
+here for every channel with a URL of the user's own (`post_public_url`):
+
+- the request goes to the very address that was checked, so a name that
+  answers differently a moment later (DNS rebinding) changes nothing;
+- redirects are not followed, since they could lead inside;
+- "public" means globally routable: 100.64.0.0/10 is neither private nor
+  public, and it is where NetBird puts its peers.
 """
 
 from __future__ import annotations
 
 import ipaddress
-import json
-import logging
 import socket
-import urllib.error
-import urllib.request
 from typing import Any
 from urllib.parse import urlsplit
+from urllib.request import getproxies, proxy_bypass
 
-logger = logging.getLogger(__name__)
+import httpx2
 
 _TIMEOUT_SECONDS = 10
-_MAX_RESPONSE_BYTES = 4096  # only ever read for the debug log, never surfaced further
 _ALLOWED_SCHEMES = ("http", "https")
 
 
@@ -48,6 +50,24 @@ class UnsafeWebhookTargetError(ValueError):
     """Raised by `validate_webhook_url`/`send_webhook` when a URL's scheme
     or resolved address isn't safe to let this app's own containers
     connect to — see this module's docstring."""
+
+
+class WebhookRefusedError(Exception):
+    """The other side answered with anything but success."""
+
+
+# IPv6 addresses that stand for an IPv4 one behind a translating gateway.
+_NAT64 = ipaddress.ip_network("64:ff9b::/96")
+
+
+def _is_public(address: str) -> bool:
+    ip = ipaddress.ip_address(address)
+    if isinstance(ip, ipaddress.IPv6Address):
+        if ip.ipv4_mapped is not None:
+            ip = ip.ipv4_mapped
+        elif ip in _NAT64:
+            ip = ipaddress.IPv4Address(int(ip) & 0xFFFFFFFF)
+    return ip.is_global and not (ip.is_multicast or ip.is_reserved)
 
 
 def redact_url(url: str) -> str:
@@ -68,60 +88,71 @@ def redact_url(url: str) -> str:
     return f"{parts.scheme}://{host}{rest}"
 
 
-def validate_webhook_url(url: str) -> None:
-    """Raise `UnsafeWebhookTargetError` if `url` isn't a plausible,
-    safe-to-send-to webhook target: http(s) only, a hostname present, and
-    every address it currently resolves to is public/routable (not
-    loopback, link-local, private, or otherwise reserved — see
-    `ipaddress.ip_address`'s own `.is_*` properties). Called both from the
-    Notifications save route (immediate, readable feedback) and again from
-    `send_webhook` right before connecting (the address a hostname
-    resolves to can change between the two)."""
+def validate_webhook_url(url: str) -> list[str]:
+    """The addresses `url` leads to, or `UnsafeWebhookTargetError` unless it
+    is http(s), names a host, and every address of that host is public.
+    Called from the Notifications save route (immediate, readable feedback)
+    and by `post_public_url` right before connecting."""
     parsed = urlsplit(url)
     if parsed.scheme not in _ALLOWED_SCHEMES or not parsed.hostname:
         raise UnsafeWebhookTargetError("Webhook URL must be a plain http:// or https:// address.")
     try:
-        addrinfo = socket.getaddrinfo(parsed.hostname, None)
+        addrinfo = socket.getaddrinfo(parsed.hostname, None, type=socket.SOCK_STREAM)
     except OSError as exc:
         raise UnsafeWebhookTargetError(f"Couldn't resolve webhook host: {exc}") from exc
-    if not addrinfo:
+    addresses = list(dict.fromkeys(str(sockaddr[0]) for *_rest, sockaddr in addrinfo))
+    if not addresses:
         raise UnsafeWebhookTargetError("Couldn't resolve webhook host.")
-    for *_rest, sockaddr in addrinfo:
-        ip = ipaddress.ip_address(sockaddr[0])
-        if (
-            ip.is_private
-            or ip.is_loopback
-            or ip.is_link_local
-            or ip.is_multicast
-            or ip.is_reserved
-            or ip.is_unspecified
-        ):
-            raise UnsafeWebhookTargetError(
-                "Webhook URL resolves to a non-public address, which this app "
-                "refuses to send requests to."
-            )
+    if not all(_is_public(address) for address in addresses):
+        raise UnsafeWebhookTargetError(
+            "Webhook URL resolves to a non-public address, which this app "
+            "refuses to send requests to."
+        )
+    return addresses
+
+
+def _uses_proxy(url: httpx2.URL) -> bool:
+    return url.scheme in getproxies() and not proxy_bypass(url.host)
+
+
+def post_public_url(
+    url: str, *, headers: dict[str, str] | None = None, **content: Any
+) -> httpx2.Response:
+    """POST to a URL some user typed in; see this module's docstring for what
+    it guards against. Blocking (the name lookup too): call it through
+    `asyncio.to_thread`. Does not judge the response's status."""
+    addresses = validate_webhook_url(url)
+    target = httpx2.URL(url)
+    with httpx2.Client(timeout=_TIMEOUT_SECONDS, follow_redirects=False) as client:
+        if _uses_proxy(target):
+            # The proxy looks the name up and connects, not this app.
+            return client.post(target, headers=headers, **content)
+        last_error: httpx2.TransportError | None = None
+        for address in addresses:
+            try:
+                return client.post(
+                    target.copy_with(host=address),
+                    headers={**(headers or {}), "Host": target.netloc.decode("ascii")},
+                    # The certificate is still checked against the name.
+                    extensions={"sni_hostname": target.host},
+                    **content,
+                )
+            except (httpx2.ConnectError, httpx2.ConnectTimeout) as exc:
+                last_error = exc
+        assert last_error is not None
+        raise last_error
 
 
 def send_webhook(url: str, payload: dict[str, Any]) -> None:
-    """Synchronous POST of `payload` as JSON to `url` (stdlib `urllib`, no
-    extra HTTP client dependency for this one feature) — always run this
-    via `asyncio.to_thread` from an async caller, same seam
+    """POST `payload` as JSON to `url`; always run this via
+    `asyncio.to_thread` from an async caller, same seam
     `app.services.smtp.send_email` already crosses. Raises
-    `UnsafeWebhookTargetError` (see `validate_webhook_url`) or on any
-    non-2xx response/transport error; the caller (`app.services.
-    notifications`) decides how to log/swallow either, same as an SMTP
+    `UnsafeWebhookTargetError`, `WebhookRefusedError` on any non-2xx
+    response, or the transport's own error; the caller (`app.services.
+    notifications`) decides how to log/swallow them, same as an SMTP
     send failure."""
-    validate_webhook_url(url)
-    body = json.dumps(payload).encode("utf-8")
-    request = urllib.request.Request(  # noqa: S310 - validated above, not raw user input
-        url,
-        data=body,
-        headers={"Content-Type": "application/json", "User-Agent": "HoneypotShelf-Notifications/1"},
-        method="POST",
+    response = post_public_url(
+        url, json=payload, headers={"User-Agent": "HoneypotShelf-Notifications/1"}
     )
-    with urllib.request.urlopen(request, timeout=_TIMEOUT_SECONDS) as response:  # noqa: S310
-        response.read(_MAX_RESPONSE_BYTES)
-        if not (200 <= response.status < 300):
-            raise urllib.error.HTTPError(
-                url, response.status, "non-2xx webhook response", response.headers, None
-            )
+    if not response.is_success:
+        raise WebhookRefusedError(f"HTTP {response.status_code}")

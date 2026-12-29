@@ -9,15 +9,18 @@ from __future__ import annotations
 import re
 from datetime import UTC, datetime, timedelta
 
+import httpx2
 import pytest
 from sqlalchemy import select
 
+from app.auth.rate_limit import SENDS_BY_HAND
 from app.core.app_settings import get_or_create_app_settings
 from app.db.models.company import Company
 from app.db.models.honeypot import Honeypot
 from app.db.models.notification_log import NotificationChannel, NotificationKind, NotificationLog
 from app.db.models.notification_rule import NotificationRule, NotificationScope
 from app.db.models.user import AccessLevel, AuthProvider, User
+from app.services import webhook
 from app.services.webhook import UnsafeWebhookTargetError, validate_webhook_url
 from tests.conftest import _create_user, create_company
 
@@ -447,3 +450,105 @@ async def test_a_webhook_send_is_logged_without_its_secret_path(
         entry = (await db.execute(select(NotificationLog))).scalar_one()
     assert entry.target == "https://hooks.example.com/…"
     assert entry.error is not None and "very-secret" not in entry.error
+
+
+# --- post_public_url: ways around the SSRF guard ----------------------------
+
+
+@pytest.mark.parametrize(
+    "address",
+    [
+        "100.64.1.2",  # NetBird's own range: neither private nor public
+        "[::ffff:10.0.0.1]",
+        "[64:ff9b::a9fe:a9fe]",  # 169.254.169.254 behind NAT64
+        "[fd00::1]",
+        "224.0.0.1",
+        "0.0.0.0",  # noqa: S104 - refused, not bound to
+    ],
+)
+def test_addresses_that_only_look_public_are_refused(address):
+    with pytest.raises(UnsafeWebhookTargetError):
+        validate_webhook_url(f"http://{address}/hook")
+
+
+def _public_network(monkeypatch, answer, addresses=("93.184.216.34",)):
+    """No network: `hook.example` resolves to `addresses`, and `answer`
+    handles what is sent. Returns the requests."""
+    requests: list[httpx2.Request] = []
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        requests.append(request)
+        return answer(request)
+
+    real_client = httpx2.Client
+    monkeypatch.setattr(
+        "app.services.webhook.httpx2.Client",
+        lambda **kwargs: real_client(transport=httpx2.MockTransport(handler), **kwargs),
+    )
+    monkeypatch.setattr(webhook, "getproxies", dict)
+    monkeypatch.setattr(
+        "app.services.webhook.socket.getaddrinfo",
+        lambda *_args, **_kwargs: [(0, 0, 0, "", (address, 0)) for address in addresses],
+    )
+    return requests
+
+
+def test_a_webhook_does_not_follow_a_redirect_inside(monkeypatch):
+    requests = _public_network(
+        monkeypatch,
+        lambda _request: httpx2.Response(302, headers={"Location": "http://127.0.0.1:6379/"}),
+    )
+    with pytest.raises(webhook.WebhookRefusedError, match="HTTP 302"):
+        webhook.send_webhook("https://hook.example/x", {"a": 1})
+    assert len(requests) == 1
+
+
+def test_a_webhook_connects_to_the_address_that_was_checked(monkeypatch):
+    requests = _public_network(monkeypatch, lambda _request: httpx2.Response(204))
+    webhook.send_webhook("https://hook.example:8443/x?y=1", {"a": 1})
+    (request,) = requests
+    assert str(request.url) == "https://93.184.216.34:8443/x?y=1"
+    assert request.headers["host"] == "hook.example:8443"
+    assert request.extensions["sni_hostname"] == "hook.example"
+    assert request.content == b'{"a":1}'
+
+
+def test_a_webhook_tries_the_next_address_when_one_does_not_answer(monkeypatch):
+    def answer(request: httpx2.Request) -> httpx2.Response:
+        if request.url.host != "93.184.216.34":
+            raise httpx2.ConnectError("unreachable")
+        return httpx2.Response(200)
+
+    requests = _public_network(
+        monkeypatch, answer, addresses=("2606:2800:220:1::1", "93.184.216.34")
+    )
+    webhook.send_webhook("https://hook.example/x", {})
+    assert len(requests) == 2
+
+
+async def test_sending_by_hand_is_limited(client, db_session_factory, monkeypatch):
+    honeypot_id = await _make_honeypot(db_session_factory)
+    async with db_session_factory() as db:
+        user = (await db.execute(select(User))).scalars().first()
+        rule = NotificationRule(
+            user_id=user.id,
+            name="By hand",
+            scope=NotificationScope.HONEYPOT,
+            honeypots=[await db.get(Honeypot, honeypot_id)],
+            delivery_channel=NotificationChannel.WEBHOOK,
+            webhook_url="https://93.184.216.34/hook",
+        )
+        db.add(rule)
+        await db.commit()
+        rule_id = rule.id
+    sent: list[object] = []
+    monkeypatch.setattr(
+        "app.services.notifications.send_webhook", lambda _url, payload: sent.append(payload)
+    )
+    csrf = _csrf_from(await client.get("/account/notifications"))
+    for _ in range(SENDS_BY_HAND + 1):
+        response = await client.post(
+            f"/account/notifications/{rule_id}/test", data={"csrf_token": csrf}
+        )
+    assert len(sent) == SENDS_BY_HAND
+    assert "Too many messages sent by hand" in (await client.get(response.headers["location"])).text
