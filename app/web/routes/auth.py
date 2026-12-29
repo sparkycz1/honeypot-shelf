@@ -48,7 +48,7 @@ from app.auth.oidc import (
 from app.auth.rate_limit import check_rate_limit
 from app.auth.reauth import CONFIRM_PATH, recent_auth_or_back_to, require_recent_auth
 from app.auth.scope import companies_visible_to
-from app.auth.security import hash_password_async, verify_password_async
+from app.auth.security import hash_password_async
 from app.auth.sessions import (
     IMPERSONATION_RETURN_COOKIE_NAME,
     PASSWORD_CHANGE_PATH,
@@ -1243,10 +1243,20 @@ async def change_own_password(
     errors: list[str] = []
     if user.auth_provider != AuthProvider.LOCAL:
         errors.append(t(request, "account.password.error.not_local"))
-    elif user.password_hash is None or not await verify_password_async(
-        user.password_hash, current_password
-    ):
-        errors.append(t(request, "account.password.error.wrong_current"))
+    elif not await _within_rate_limit(request, bucket="login", limit=_LOGIN_RATE_LIMIT):
+        errors.append(_RATE_LIMIT_MESSAGE)
+    # Wrong ones count like at the sign-in form, so a stolen session is no
+    # place to guess the password from.
+    elif not (
+        checked := await check_password(
+            db, await get_or_create_app_settings(db), user.username, current_password
+        )
+    ).ok:
+        errors.append(
+            "Too many failed attempts — try again shortly."
+            if checked.reason == "locked_out"
+            else t(request, "account.password.error.wrong_current")
+        )
     elif new_password != confirm_password:
         errors.append(t(request, "account.password.error.mismatch"))
     elif len(new_password) < MIN_PASSWORD_LENGTH:

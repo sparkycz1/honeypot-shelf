@@ -23,6 +23,7 @@ from starlette.datastructures import FormData, UploadFile
 
 from app.audit import log_event
 from app.auth.dependencies import get_api_token_user
+from app.auth.rate_limit import SENDS_LIMIT_MESSAGE, may_send_by_hand
 from app.auth.scope import can_see_honeypot
 from app.core.app_settings import get_or_create_app_settings
 from app.db.models.company import Company
@@ -331,6 +332,7 @@ async def delete_notification_rule_api(
 
 @router.post("/rules/{rule_id}/test")
 async def send_test_notification_api(
+    request: Request,
     rule_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
     user: User = Depends(get_api_token_user),
@@ -345,6 +347,8 @@ async def send_test_notification_api(
         error = "That company has no honeypot yet to send a test notification for."
     elif not resolve_target(rule):
         error = "No destination (email address, URL or recipient) is set for this rule."
+    elif not await may_send_by_hand(request.app.state.redis, user.id):
+        raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, detail=SENDS_LIMIT_MESSAGE)
     else:
         app_settings = await get_or_create_app_settings(db)
         failure = await send_test_notification(

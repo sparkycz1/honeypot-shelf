@@ -215,12 +215,16 @@ async def report_data_api(
 
 @router.post("/{report_id}/send", status_code=status.HTTP_202_ACCEPTED)
 async def send_report_api(
+    request: Request,
     report_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
     user: User = Depends(get_api_token_user),
 ) -> dict[str, object]:
     """Send it right away; the outcome is in `GET /notifications/history`."""
     report = await _get_report(db, user, report_id)
-    if error := await queue_now(db, user, report):
-        raise HTTPException(status.HTTP_409_CONFLICT, detail=SEND_ERRORS[error])
+    if error := await queue_now(request, db, user, report):
+        code = (
+            status.HTTP_429_TOO_MANY_REQUESTS if error == "limit" else status.HTTP_409_CONFLICT
+        )
+        raise HTTPException(code, detail=SEND_ERRORS[error])
     return {"queued": True}

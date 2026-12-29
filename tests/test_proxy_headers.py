@@ -137,12 +137,36 @@ async def test_forwarded_for_rewrites_client_when_enabled_and_trusted() -> None:
     assert seen["client"] == ("203.0.113.9", 54321)
 
 
-async def test_forwarded_for_uses_the_leftmost_entry_of_a_chain() -> None:
-    middleware, seen = _make_middleware(trust_all=True, trust_forwarded_for=True)
-    scope = _scope("http", proto=None)
-    scope["headers"] = [(b"x-forwarded-for", b"203.0.113.9, 172.20.0.4")]
+async def _client_seen(forwarded_for: list[bytes], *networks: str) -> Any:
+    middleware, seen = _make_middleware(
+        trust_all=not networks,
+        trusted_networks=[ipaddress.ip_network(network) for network in networks],
+        trust_forwarded_for=True,
+    )
+    scope = _scope("http", client=("172.20.0.2", 54321), proto=None)
+    scope["headers"] = [(b"x-forwarded-for", value) for value in forwarded_for]
     await middleware(scope, _noop_receive, _RecordingSend())
-    assert seen["client"] == ("203.0.113.9", 54321)
+    return seen["client"][0]
+
+
+async def test_an_address_the_client_made_up_is_not_believed() -> None:
+    """nginx's `$proxy_add_x_forwarded_for` appends the real address to
+    whatever the client sent, so a forged one stays in front of it."""
+    forged = [b"10.1.1.1, 203.0.113.9"]
+    assert await _client_seen(forged) == "203.0.113.9"
+    assert await _client_seen(forged, "172.20.0.0/16") == "203.0.113.9"
+    assert await _client_seen([b"10.1.1.1", b"203.0.113.9"], "172.20.0.0/16") == "203.0.113.9"
+    # Posing as the trusted proxy doesn't help either.
+    assert await _client_seen([b"172.20.0.9, 203.0.113.9"], "172.20.0.0/16") == "203.0.113.9"
+
+
+async def test_trusted_proxies_in_a_chain_are_skipped() -> None:
+    chain = [b"203.0.113.9, 192.0.2.1, 172.20.0.4"]
+    assert await _client_seen(chain, "172.20.0.0/16", "192.0.2.1/32") == "203.0.113.9"
+    assert await _client_seen(chain, "172.20.0.0/16") == "192.0.2.1"
+    # Only proxies: the farthest one is the best answer there is.
+    assert await _client_seen([b"172.20.0.7, 172.20.0.4"], "172.20.0.0/16") == "172.20.0.7"
+    assert await _client_seen([b"nonsense, 172.20.0.4"], "172.20.0.0/16") == "172.20.0.4"
 
 
 async def test_forwarded_for_is_not_applied_from_an_untrusted_peer_even_when_enabled() -> None:

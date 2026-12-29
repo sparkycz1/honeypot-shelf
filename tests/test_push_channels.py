@@ -288,12 +288,11 @@ async def test_a_push_test_send_is_logged_with_a_redacted_target(
     honeypot_id = await _make_honeypot(db_session_factory)
     sent: list[tuple[str, dict[str, Any]]] = []
 
-    async def fake_post(url, **kwargs):
+    def fake_post(url, **kwargs):
         sent.append((url, kwargs))
         return httpx2.Response(200)
 
-    monkeypatch.setattr(push_channels, "httpx2", _fake_client(fake_post))
-    monkeypatch.setattr("app.services.push_channels.validate_webhook_url", lambda url: None)
+    monkeypatch.setattr("app.services.push_channels.post_public_url", fake_post)
 
     secret_url = "https://chat.example.com/hooks/very-secret"
     async with db_session_factory() as db:
