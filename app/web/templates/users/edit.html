@@ -75,8 +75,10 @@
         <p class="hint">{{ t(request, "users.edit.own_scope_hint") }}</p>
       </fieldset>
 
-      <button type="submit" class="button">{{ t(request, "common.save") }}</button>
-      <a class="button button-secondary" href="/users">{{ t(request, "common.cancel") }}</a>
+      <div class="button-row">
+        <button type="submit" class="button">{{ t(request, "common.save") }}</button>
+        <a class="button button-secondary" href="/users">{{ t(request, "common.cancel") }}</a>
+      </div>
     </form>
   </section>
 

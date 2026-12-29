@@ -89,7 +89,9 @@
               placeholder="{{ t(request, 'honeypots.edit.runbook_placeholder') }}">{{ form.runbook or '' }}</textarea>
     <p class="hint">{{ t(request, 'honeypots.edit.runbook_hint') }}</p>
 
-    <button type="submit" class="button">{{ t(request, 'common.save') }}</button>
-    <a class="button button-secondary" href="/honeypots">{{ t(request, 'common.cancel') }}</a>
+    <div class="button-row">
+      <button type="submit" class="button">{{ t(request, 'common.save') }}</button>
+      <a class="button button-secondary" href="/honeypots">{{ t(request, 'common.cancel') }}</a>
+    </div>
   </form>
 {% endblock %}

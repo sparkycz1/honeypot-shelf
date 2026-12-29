@@ -11,7 +11,7 @@
   <span class="hint">{{ t(request, "partials.update_status.up_to_date") }}</span>
 {% else %}
   <span class="badge badge-warn"
-    >{{ honeypot.upgradable_count }}{% if honeypot.security_upgradable_count %} ({{ honeypot.security_upgradable_count }} {{ t(request, "partials.update_status.sec_abbr") }}){% endif %}</span>
+    >{% if honeypot.security_upgradable_count %}{{ t(request, "partials.update_status.with_security", total=honeypot.upgradable_count, security=honeypot.security_upgradable_count) }}{% else %}{{ honeypot.upgradable_count }}{% endif %}</span>
   {% if other_count %}<span class="badge badge-warn">+{{ other_count }} {{ t(request, "partials.update_status.flatpak_snap") }}</span>{% endif %}
 {% endif %}
 {% if honeypot.reboot_required %}<span class="badge badge-error">{{ t(request, "partials.update_status.reboot") }}</span>{% endif %}

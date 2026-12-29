@@ -1,4 +1,5 @@
 {% from "macros/charts.html" import chart_card with context %}
+{% from "partials/_status_mark.html" import mark %}
 
 {# The sections in this account's own order, the hidden ones left out
    (app.services.dashboard_layout). Each still checks it has something to
@@ -24,7 +25,7 @@
     {% endfor %}
   </ul>
   {% else %}
-  <p class="hint"><span class="status-dot status-dot-ok" aria-hidden="true"></span> {{ t(request, "attention.none") }}</p>
+  <p class="hint">{{ mark("ok") }} {{ t(request, "attention.none") }}</p>
   {% endif %}
 </section>
 {% endif %}
@@ -63,15 +64,15 @@
 <section class="panel">
   <h2>{{ t(request, "dashboard.by_company") }}</h2>
   <table class="data-table">
-    <thead><tr><th>{{ t(request, "dashboard.company") }}</th><th>{{ t(request, "nav.honeypots") }}</th><th>{{ t(request, "dashboard.canary_online") }}</th><th>{{ t(request, "dashboard.ssh_reachable") }}</th><th>{{ t(request, "dashboard.events_24h") }}</th></tr></thead>
+    <thead><tr><th>{{ t(request, "dashboard.company") }}</th><th class="cell-number">{{ t(request, "nav.honeypots") }}</th><th class="cell-number">{{ t(request, "dashboard.canary_online") }}</th><th class="cell-number">{{ t(request, "dashboard.ssh_reachable") }}</th><th class="cell-number">{{ t(request, "dashboard.events_24h") }}</th></tr></thead>
     <tbody>
       {% for row in company_breakdown %}
       <tr>
         <td><a href="/companies/{{ row.company_id }}">{{ row.company_name }}</a></td>
-        <td>{{ row.honeypot_count }}</td>
-        <td>{{ row.online_count }}</td>
-        <td>{{ row.reachable_count }}</td>
-        <td>{{ row.events_24h }}</td>
+        <td class="cell-number">{{ row.honeypot_count }}</td>
+        <td class="cell-number">{{ row.online_count }}</td>
+        <td class="cell-number">{{ row.reachable_count }}</td>
+        <td class="cell-number">{{ row.events_24h }}</td>
       </tr>
       {% endfor %}
     </tbody>

@@ -25,9 +25,11 @@
     </label>
     <input type="text" id="confirm_name" name="confirm_name" required autocomplete="off">
 
-    <button type="submit" class="button button-danger">
+    <div class="button-row">
+      <button type="submit" class="button button-danger">
       {{ t(request, "companies.power_confirm.yes_reboot") if action.value == 'reboot' else t(request, "companies.power_confirm.yes_shutdown") }} {{ target_label }}
     </button>
-    <a class="button button-secondary" href="{{ cancel_url }}">{{ t(request, "common.cancel") }}</a>
+      <a class="button button-secondary" href="{{ cancel_url }}">{{ t(request, "common.cancel") }}</a>
+    </div>
   </form>
 {% endblock %}

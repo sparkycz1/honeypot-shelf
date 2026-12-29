@@ -6,6 +6,8 @@
   data-flash-swap
 >
   {% from "partials/_liveness.html" import liveness_badges %}
+  {% from "partials/_status_mark.html" import mark, worst %}
+  {{ mark(worst(problems_of(honeypot, writable=false))) }}
   {{ liveness_badges(request, honeypot) }}
   {% if honeypot.host_key_changed_fingerprint %}
     <span class="badge badge-error" title="{{ t(request, 'honeypots.host_key_changed.badge_hint') }}">{{ t(request, 'honeypots.host_key_changed.badge') }}</span>

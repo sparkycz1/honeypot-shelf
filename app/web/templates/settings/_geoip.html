@@ -71,7 +71,7 @@
     </form>
 
     <div class="page-header-actions">
-      <button type="submit" form="geoip-form" class="button">{{ t(request, "common.save") }}</button>
+      <button type="submit" form="geoip-form" class="button button-secondary">{{ t(request, "common.save") }}</button>
       <form method="post" action="/settings/geoip/refresh" class="inline-form">
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
         <button type="submit" class="button button-secondary">{{ t(request, "settings.geoip.refresh_now") }}</button>

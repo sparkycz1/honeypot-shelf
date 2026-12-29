@@ -61,7 +61,9 @@
       </p>
     </fieldset>
 
-    <button type="submit" class="button">{{ t(request, "users.new.create_button") }}</button>
-    <a class="button button-secondary" href="/users">{{ t(request, "common.cancel") }}</a>
+    <div class="button-row">
+      <button type="submit" class="button">{{ t(request, "users.new.create_button") }}</button>
+      <a class="button button-secondary" href="/users">{{ t(request, "common.cancel") }}</a>
+    </div>
   </form>
 {% endblock %}

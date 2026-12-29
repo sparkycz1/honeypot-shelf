@@ -2,6 +2,7 @@
 {% from "events/_tabs.html" import event_tabs %}
 
 {% block title %}{{ t(request, "events.blocklist.title") }} — Honeypot Shelf{% endblock %}
+{% block main_class %}container-wide{% endblock %}
 
 {% block content %}
   <div class="page-header">
@@ -35,7 +36,7 @@
           <input type="checkbox" name="sharing" value="1" {{ 'checked' if sharing else '' }}>
           {{ t(request, "events.blocklist.sharing") }}
         </label>
-        <button type="submit" class="button">{{ t(request, "common.save") }}</button>
+        <button type="submit" class="button button-secondary">{{ t(request, "common.save") }}</button>
       </form>
     </section>
   {% elif sharing %}
@@ -61,7 +62,7 @@
         </dl>
       {% endif %}
       {% if item.writable %}
-        <form method="post" action="/events/blocklist/{{ item.company.id }}" class="form">
+        <form method="post" action="/events/blocklist/{{ item.company.id }}" class="form" id="blocklist-{{ item.company.id }}">
           <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
           <label class="checkbox-row">
             <input type="checkbox" name="enabled" value="1" {{ 'checked' if item.blocklist.enabled else '' }}>
@@ -82,8 +83,9 @@
             {{ t(request, "events.blocklist.include_scans") }}
           </label>
           <p class="hint">{{ t(request, "events.blocklist.include_scans_hint") }}</p>
-          <button type="submit" class="button">{{ t(request, "common.save") }}</button>
         </form>
+        <div class="button-row">
+        <button type="submit" form="blocklist-{{ item.company.id }}" class="button button-secondary">{{ t(request, "common.save") }}</button>
         {% if item.blocklist.enabled %}
           <form method="post" action="/events/blocklist/{{ item.company.id }}/token" class="inline-form"
                 {% if item.blocklist.token_hash %}data-confirm="{{ t(request, 'events.blocklist.renew_confirm') }}"{% endif %}>
@@ -91,6 +93,7 @@
             <button type="submit" class="button button-secondary">{{ t(request, "events.blocklist.renew") if item.blocklist.token_hash else t(request, "events.blocklist.make_url") }}</button>
           </form>
         {% endif %}
+        </div>
       {% endif %}
     </section>
   {% else %}

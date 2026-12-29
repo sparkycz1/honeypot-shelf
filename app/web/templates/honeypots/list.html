@@ -6,15 +6,17 @@
 {% block main_class %}container-wide{% endblock %}
 
 {% from "partials/acknowledgement.html" import ack_badge with context %}
-{# A honeypot that is fine gets a quiet dot; a badge always means
-   something to look at (`app.services.attention`). Updates have a column
+{% from "partials/_status_mark.html" import mark, worst %}
+{# A honeypot that is fine gets a full cell and a quiet word; a badge
+   always means something to look at (`app.services.attention`). Updates have a column
    of their own. #}
 {% macro status_badge(request, honeypot) %}
   {% set problems = problems_of(honeypot, writable=false) %}
+  {{ mark(worst(problems)) }}
   {% for problem in problems %}
     <span class="badge badge-{{ problem.severity }}">{{ t(request, "attention.short." ~ problem.key) }}</span>
   {% else %}
-    <span class="status-ok"><span class="status-dot status-dot-ok" aria-hidden="true"></span> {{ t(request, "attention.ok") }}</span>
+    <span class="status-ok">{{ t(request, "attention.ok") }}</span>
   {% endfor %}
   {{ ack_badge(request, honeypot) }}
 {% endmacro %}
@@ -130,7 +132,7 @@
           <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
           <input type="hidden" name="view" value="{{ mode }}">
           <input type="hidden" name="next" value="{{ request.url.path }}{% if request.url.query %}?{{ request.url.query }}{% endif %}">
-          <button type="submit" class="button {{ 'button' if view_mode == mode else 'button-secondary' }}"
+          <button type="submit" class="button button-secondary"
                   aria-pressed="{{ 'true' if view_mode == mode else 'false' }}">{{ t(request, label_key) }}</button>
         </form>
       {% endfor %}
@@ -138,7 +140,7 @@
   </div>
 
   {% if q or tag or status %}
-    <form method="post" action="/honeypots/views" class="inline-form stack-gap">
+    <form method="post" action="/honeypots/views" class="save-view">
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
       <input type="hidden" name="q" value="{{ q }}">
       {% for t_val in tag %}<input type="hidden" name="tag" value="{{ t_val }}">{% endfor %}
@@ -258,7 +260,6 @@
               <th>{{ t(request, 'honeypots.table.company') }}</th>
               <th>{{ t(request, 'honeypots.table.status') }}</th>
               {% if request.state.user.can_write() %}<th>{{ t(request, 'honeypots.table.updates') }}</th>{% endif %}
-              <th><span class="sr-only">{{ t(request, "common.actions") }}</span></th>
             </tr>
           </thead>
           <tbody>
@@ -283,7 +284,6 @@
                 </td>
                 <td>{{ status_badge(request, honeypot) }}</td>
                 {% if request.state.user.can_write() %}<td>{% include "partials/honeypot_update_status_cell.html" %}</td>{% endif %}
-                <td class="col-optional"><a href="/honeypots/{{ honeypot.id }}">{{ t(request, 'honeypots.table.details') }}</a></td>
               </tr>
             {% endfor %}
           </tbody>

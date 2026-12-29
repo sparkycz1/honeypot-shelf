@@ -2,6 +2,7 @@
 {% from "partials/_tabnav.html" import render as render_tabnav %}
 
 {% block title %}{{ t(request, "honeypots.terminal.title") }} — {{ honeypot.name }} — Honeypot Shelf{% endblock %}
+{% block main_class %}container-wide{% endblock %}
 
 {% block extra_head %}
   <link rel="stylesheet" href="{{ static_url('css/xterm.css') }}">

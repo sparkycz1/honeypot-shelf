@@ -21,7 +21,9 @@
     <label for="description">{{ t(request, "companies.new.description_label") }}</label>
     <textarea id="description" name="description" rows="2">{{ form.description or '' }}</textarea>
 
-    <button type="submit" class="button">{{ t(request, "common.save") }}</button>
-    <a class="button button-secondary" href="/companies">{{ t(request, "common.cancel") }}</a>
+    <div class="button-row">
+      <button type="submit" class="button">{{ t(request, "common.save") }}</button>
+      <a class="button button-secondary" href="/companies">{{ t(request, "common.cancel") }}</a>
+    </div>
   </form>
 {% endblock %}
