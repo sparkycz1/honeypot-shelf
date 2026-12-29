@@ -2,6 +2,7 @@
 {% from "partials/_tabnav.html" import render as render_tabnav %}
 
 {% block title %}{{ t(request, "honeypots.updates.history.title") }} — {{ honeypot.name }} — Honeypot Shelf{% endblock %}
+{% block main_class %}container-wide{% endblock %}
 
 {% block content %}
   <div class="page-header" data-live-honeypot-id="{{ honeypot.id }}" data-live-honeypot-name="{{ honeypot.name }}">

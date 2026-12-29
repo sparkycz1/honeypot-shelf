@@ -347,7 +347,7 @@ async def test_notification_toggle_texts_reach_the_script_translated(
     page = (await client.get(f"/honeypots/{honeypot_id}")).text
     tag = page.split("js/live-updates.js", 1)[1].split("</script>", 1)[0]
     strings = json.loads(tag.split("data-i18n='", 1)[1].split("'", 1)[0])
-    assert strings["blocked"] == "🔕 Oznámení zablokována"
+    assert strings["blocked"] == "Oznámení zablokována"
     assert "nastavení webu" in strings["blocked_hint"]
     assert strings["kind.activity"] == "Nová aktivita OpenCanary"
 
@@ -356,8 +356,8 @@ def test_live_updates_script_has_no_untranslatable_button_text() -> None:
     script = (_ROOT / "app" / "web" / "static" / "js" / "live-updates.js").read_text(
         encoding="utf-8"
     )
-    assert "button.textContent = tr(" in script
-    assert 'button.textContent = "' not in script
+    assert "setLabel(false, tr(" in script
+    assert "button.textContent" not in script
     # Every page loads it through the one partial that carries the texts.
     direct = [
         path.name

@@ -44,7 +44,7 @@
       <label for="display_name">{{ t(request, "account.profile.display_name") }}</label>
       <input type="text" id="display_name" name="display_name" maxlength="255"
              value="{{ user.display_name or '' }}" placeholder="{{ user.username }}">
-      <button type="submit" class="button">{{ t(request, "common.save") }}</button>
+      <button type="submit" class="button button-secondary">{{ t(request, "common.save") }}</button>
     </form>
     <form method="post" action="/account/email" class="form" autocomplete="off">
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
@@ -52,7 +52,7 @@
       <input type="email" id="email" name="email" maxlength="255"
              value="{{ user.email or '' }}" placeholder="you@example.com">
       <p class="hint">{{ t(request, "account.profile.email_hint") }}</p>
-      <button type="submit" class="button">{{ t(request, "common.save") }}</button>
+      <button type="submit" class="button button-secondary">{{ t(request, "common.save") }}</button>
     </form>
   </section>
 
@@ -67,7 +67,7 @@
         {% endfor %}
       </select>
       <p class="hint">{{ t(request, "account.language.help") }}</p>
-      <button type="submit" class="button">{{ t(request, "common.save") }}</button>
+      <button type="submit" class="button button-secondary">{{ t(request, "common.save") }}</button>
     </form>
   </section>
 
@@ -83,7 +83,7 @@
         {% endfor %}
       </select>
       <p class="hint">{{ t(request, "account.theme.help") }}</p>
-      <button type="submit" class="button">{{ t(request, "common.save") }}</button>
+      <button type="submit" class="button button-secondary">{{ t(request, "common.save") }}</button>
     </form>
   </section>
 
@@ -100,7 +100,7 @@
         <label for="confirm_password">{{ t(request, "account.password.confirm") }}</label>
         <input type="password" id="confirm_password" name="confirm_password" autocomplete="new-password"
                minlength="{{ min_password_length }}" required>
-        <button type="submit" class="button">{{ t(request, "account.password.submit") }}</button>
+        <button type="submit" class="button button-secondary">{{ t(request, "account.password.submit") }}</button>
       </form>
     </section>
   {% endif %}
@@ -127,7 +127,7 @@
         </form>
       {% else %}
         <p class="hint">{{ t(request, "account.totp.not_enabled") }}</p>
-        <a href="/account/totp/enroll" class="button">{{ t(request, "account.totp.enable_link") }}</a>
+        <a href="/account/totp/enroll" class="button button-secondary">{{ t(request, "account.totp.enable_link") }}</a>
       {% endif %}
     </section>
   {% endif %}
@@ -178,7 +178,7 @@
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
         <label for="webauthn_name">{{ t(request, "account.passkeys.name_label") }}</label>
         <input type="text" id="webauthn_name" name="name" maxlength="100" placeholder="{{ t(request, 'account.passkeys.name_placeholder') }}">
-        <button type="button" class="button" data-webauthn-register>{{ t(request, "account.passkeys.add") }}</button>
+        <button type="button" class="button button-secondary" data-webauthn-register>{{ t(request, "account.passkeys.add") }}</button>
         <p class="hint" data-webauthn-status></p>
       </form>
     </section>
@@ -268,7 +268,7 @@
         </select>
       {% endif %}
       <p class="hint">{{ t(request, "account.api_tokens.limits_hint") }}</p>
-      <button type="submit" class="button">{{ t(request, "account.api_tokens.create") }}</button>
+      <button type="submit" class="button button-secondary">{{ t(request, "account.api_tokens.create") }}</button>
     </form>
   </section>
   {% endif %}
@@ -287,7 +287,7 @@
         <label for="ssh_public_keys">{{ t(request, "account.ssh_keys.field_label") }}</label>
         <textarea id="ssh_public_keys" name="ssh_public_keys" rows="4"
                   placeholder="{{ t(request, 'account.ssh_keys.field_placeholder') }}">{{ user.ssh_public_keys or '' }}</textarea>
-        <button type="submit" class="button">{{ t(request, "common.save") }}</button>
+        <button type="submit" class="button button-secondary">{{ t(request, "common.save") }}</button>
       </form>
 
       {% if ssh_keys_push_result %}

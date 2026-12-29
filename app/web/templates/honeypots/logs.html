@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "partials/_icon.html" import icon %}
 {% from "partials/_tabnav.html" import render as render_tabnav %}
 
 {% block title %}{{ t(request, 'honeypots.logs.title') }} — {{ honeypot.name }} — Honeypot Shelf{% endblock %}
@@ -125,7 +126,7 @@
   {% endif %}
 
   {% if output is not none and not browse %}
-    <form method="post" action="{{ base }}/views" class="inline-form stack-gap">
+    <form method="post" action="{{ base }}/views" class="save-view">
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
       <input type="hidden" name="source" value="{{ source }}">
       <input type="hidden" name="path" value="{{ path }}">
@@ -170,9 +171,9 @@
               {% set full_path = browse.rstrip('/') + '/' + name %}
               <li>
                 {% if is_dir %}
-                  <a href="{{ base }}?source=file&amp;browse={{ full_path | urlencode }}">📁 {{ name }}/</a>
+                  <a href="{{ base }}?source=file&amp;browse={{ full_path | urlencode }}">{{ icon("folder") }} {{ name }}/</a>
                 {% else %}
-                  <a href="{{ base }}?source=file&amp;path={{ full_path | urlencode }}">📄 {{ name }}</a>
+                  <a href="{{ base }}?source=file&amp;path={{ full_path | urlencode }}">{{ icon("file") }} {{ name }}</a>
                 {% endif %}
               </li>
             {% endfor %}

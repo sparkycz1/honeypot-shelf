@@ -30,9 +30,11 @@
     </label>
     <input type="text" id="confirm_name" name="confirm_name" required autocomplete="off">
 
-    <button type="submit" class="button button-danger">
+    <div class="button-row">
+      <button type="submit" class="button button-danger">
       {{ t(request, "honeypots.power_confirm.submit_reboot") if action.value == 'reboot' else t(request, "honeypots.power_confirm.submit_shutdown") }} {{ honeypot.name }}
     </button>
-    <a class="button button-secondary" href="/honeypots/{{ honeypot.id }}">{{ t(request, "common.cancel") }}</a>
+      <a class="button button-secondary" href="/honeypots/{{ honeypot.id }}">{{ t(request, "common.cancel") }}</a>
+    </div>
   </form>
 {% endblock %}

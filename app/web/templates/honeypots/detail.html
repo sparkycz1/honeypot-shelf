@@ -11,17 +11,20 @@
 {% block content %}
   <div class="page-header" data-live-honeypot-id="{{ honeypot.id }}" data-live-honeypot-name="{{ honeypot.name }}">
     <h1>{{ render_os_badge(honeypot.os_id, size=28) }} {{ honeypot.name }}</h1>
-    {% if request.state.user.is_superadmin %}
-      <a href="/audit?target_type=honeypot&target_id={{ honeypot.id }}" class="hint">
-        {{ t(request, 'honeypots.detail.view_audit_history') }}
-      </a>
-    {% endif %}
+    <div class="page-header-actions">
+      {% if request.state.user.is_superadmin %}
+        <a href="/audit?target_type=honeypot&target_id={{ honeypot.id }}" class="hint">
+          {{ t(request, 'honeypots.detail.view_audit_history') }}
+        </a>
+      {% endif %}
+      {% if not ack_active(honeypot) %}{{ ack_panel(request, honeypot, "/honeypots/" ~ honeypot.id, can_acknowledge) }}{% endif %}
+    </div>
   </div>
   {% if maintenance_window %}
     <p><span class="badge badge-warn">{{ t(request, 'maintenance.in_progress', until=(maintenance_window.ends_at | local_time('%Y-%m-%d %H:%M %Z')), name=maintenance_window.name) }}</span></p>
   {% endif %}
 
-  {{ ack_panel(request, honeypot, "/honeypots/" ~ honeypot.id, can_acknowledge) }}
+  {% if ack_active(honeypot) %}{{ ack_panel(request, honeypot, "/honeypots/" ~ honeypot.id, can_acknowledge) }}{% endif %}
 
   {{ render_tabnav(tabs, active_tab) }}
 
@@ -191,7 +194,7 @@
             <p class="hint">{{ t(request, "hardware.serial_hint") }}</p>
             <label for="asset_note">{{ t(request, "hardware.note") }}</label>
             <input type="text" id="asset_note" name="asset_note" maxlength="255" value="{{ honeypot.asset_note or '' }}">
-            <button type="submit" class="button">{{ t(request, "common.save") }}</button>
+            <button type="submit" class="button button-secondary">{{ t(request, "common.save") }}</button>
           </form>
         </details>
       {% endif %}
@@ -202,7 +205,7 @@
   <section class="panel">
     <h2>{{ t(request, 'honeypots.detail.test_connection_heading') }}</h2>
     <button
-      class="button"
+      class="button button-secondary"
       hx-post="/honeypots/{{ honeypot.id }}/test-connection"
       hx-vals='{"csrf_token": "{{ csrf_token }}"}'
       hx-target="#test-result"
@@ -229,7 +232,7 @@
            href="{% if honeypot.host_key_fingerprint %}/honeypots/{{ honeypot.id }}/power/reboot{% else %}#{% endif %}">
           {{ t(request, "honeypots.power.reboot") }}
         </a>
-        <a class="button button-danger{% if not honeypot.host_key_fingerprint %} button-disabled{% endif %}"
+        <a class="button button-secondary button-danger{% if not honeypot.host_key_fingerprint %} button-disabled{% endif %}"
            href="{% if honeypot.host_key_fingerprint %}/honeypots/{{ honeypot.id }}/power/shutdown{% else %}#{% endif %}">
           {{ t(request, "honeypots.power.shutdown") }}
         </a>

@@ -66,7 +66,9 @@
       <p class="hint">{{ t(request, "maintenance.mute_alerts_hint") }}</p>
     </fieldset>
 
-    <button type="submit" class="button">{{ t(request, "common.save") }}</button>
-    <a class="button button-secondary" href="/scheduling/maintenance">{{ t(request, "common.cancel") }}</a>
+    <div class="button-row">
+      <button type="submit" class="button">{{ t(request, "common.save") }}</button>
+      <a class="button button-secondary" href="/scheduling/maintenance">{{ t(request, "common.cancel") }}</a>
+    </div>
   </form>
 {% endblock %}

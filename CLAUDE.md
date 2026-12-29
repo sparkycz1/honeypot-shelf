@@ -256,6 +256,14 @@ something here works a certain way.
   only sets `color-scheme`. Red and green *text* uses
   `--color-danger-text`/`--color-ok-text`, the plain ones are for borders
   and fills. Aim for WCAG AA: 4.5:1, 24px targets, a name on every control.
+- **One look for every page** (`tests/test_ui_consistency.py`): icons come
+  from `partials/_icon.html` (Lucide, one stroke), never an emoji; a page has
+  one filled `.button`, the rest are `.button-secondary` (and a filled red one
+  only where something is confirmed); buttons and fields share the height
+  `--control`; spacing sits on a 4 px grid; tabs of one thing use one width.
+- **The hexagon** (`partials/_status_mark.html`) is the logo's cell and means
+  only "how this honeypot is doing": full, half full, empty, from
+  `app.services.attention`, always next to the words.
 - **Unusual-activity notifications** (`app.services.unusual_events`) are
   announced once: `UnusualNotice` remembers it, `muted_until` marks one a
   maintenance window swallowed, so it is news again afterwards.

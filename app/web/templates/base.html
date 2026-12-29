@@ -1,3 +1,4 @@
+{% from "partials/_icon.html" import icon %}
 <!doctype html>
 <html lang="{{ request.state.locale.code }}" data-theme="{{ ui_theme(request) }}">
 <head>
@@ -34,7 +35,7 @@
       {% endif %}
     </a>
     <input type="checkbox" id="nav-toggle" class="nav-toggle" aria-label="{{ t(request, 'nav.toggle_navigation') }}">
-    <label for="nav-toggle" class="nav-toggle-label" aria-hidden="true">☰</label>
+    <label for="nav-toggle" class="nav-toggle-label" aria-hidden="true">{{ icon("menu") }}</label>
     {% set current_user = request.state.user %}
     {% set current_path = request.url.path %}
     {# Everyday pages stay in the bar; account/instance administration
@@ -98,7 +99,7 @@
         <button type="submit" class="link-button theme-toggle"
                 title="{{ t(request, 'nav.switch_theme', theme=next_theme_label) }}"
                 aria-label="{{ t(request, 'nav.switch_theme', theme=next_theme_label) }}">
-          {{ {'light': '☀️', 'dark': '🌙', 'system': '🖥️'}[current_theme] }}
+          {{ icon({'light': 'sun', 'dark': 'moon', 'system': 'monitor'}[current_theme]) }}
         </button>
       </form>
       {% set impersonator = request.state.impersonator %}

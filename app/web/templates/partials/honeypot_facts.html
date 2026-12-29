@@ -51,7 +51,7 @@
 {% endif %}
 
 <button
-  class="button"
+  class="button button-secondary"
   hx-post="/honeypots/{{ honeypot.id }}/refresh-facts"
   hx-vals='{"csrf_token": "{{ csrf_token }}"}'
   hx-target="#facts-panel"

@@ -47,6 +47,9 @@
   }
   const tr = (key, fallback) => STRINGS[key] || fallback;
 
+  const BELL =
+    "M10.27 21a2 2 0 0 0 3.46 0M3.26 15.33A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.67C19.41 13.96 18 12.5 18 8A6 6 0 0 0 6 8c0 4.5-1.41 5.96-2.74 7.33";
+
   const INITIAL_RETRY_MS = 1000;
   const MAX_RETRY_MS = 30000;
 
@@ -193,18 +196,34 @@
         "This browser blocks notifications from this site. Allow them in the site settings and reload the page.",
       );
 
+      // The bell of partials/_icon.html's set, struck through when blocked.
+      function bell(isOff) {
+        const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+        svg.setAttribute("class", "icon");
+        svg.setAttribute("viewBox", "0 0 24 24");
+        svg.setAttribute("aria-hidden", "true");
+        const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+        path.setAttribute("d", BELL + (isOff ? "M2 2l20 20" : ""));
+        svg.appendChild(path);
+        return svg;
+      }
+
+      function setLabel(isOff, text) {
+        button.replaceChildren(bell(isOff), text);
+      }
+
       function render() {
         if (Notification.permission === "denied") {
-          button.textContent = tr("blocked", "🔕 Notifications blocked");
+          setLabel(true, tr("blocked", "Notifications blocked"));
           button.title = blockedHint.textContent;
           return;
         }
         blockedHint.hidden = true;
         if (Notification.permission === "granted" && notificationsWanted()) {
-          button.textContent = tr("on", "🔔 Notifications on");
+          setLabel(false, tr("on", "Notifications on"));
           button.title = tr("on_hint", "Click to turn off background notifications for this page.");
         } else {
-          button.textContent = tr("enable", "🔔 Enable notifications");
+          setLabel(false, tr("enable", "Enable notifications"));
           button.title = tr(
             "enable_hint",
             "Get a browser notification when this page updates while it is in the background.",
@@ -235,8 +254,9 @@
       });
 
       render();
-      honeypotAnchor.appendChild(button);
-      honeypotAnchor.appendChild(blockedHint);
+      const actions = honeypotAnchor.querySelector(".page-header-actions") || honeypotAnchor;
+      actions.prepend(button);
+      actions.prepend(blockedHint);
     }
 
     openLiveSocket(url, notifyIfBackgrounded);

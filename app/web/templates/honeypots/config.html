@@ -3,6 +3,7 @@
 {% from "opencanary_templates/_skins.html" import skin_picker %}
 
 {% block title %}{{ t(request, 'honeypots.config.title') }} — {{ honeypot.name }} — Honeypot Shelf{% endblock %}
+{% block main_class %}container-wide{% endblock %}
 
 {% block content %}
   <div class="page-header">

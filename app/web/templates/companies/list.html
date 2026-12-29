@@ -10,7 +10,7 @@
 
   <form method="get" action="/companies" class="search-form">
     <input type="search" name="q" value="{{ q }}" placeholder="{{ t(request, 'companies.list.search_placeholder') }}">
-    <button type="submit" class="button">{{ t(request, "companies.list.search_submit") }}</button>
+    <button type="submit" class="button button-secondary">{{ t(request, "companies.list.search_submit") }}</button>
     {% if q %}<a class="button button-secondary" href="/companies">{{ t(request, "companies.list.clear") }}</a>{% endif %}
   </form>
 

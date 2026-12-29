@@ -65,7 +65,7 @@
                 placeholder="192.168.1.0/24&#10;10.8.0.0/16">{{ app_settings.login_allowed_networks or '' }}</textarea>
       <p class="hint">{{ t(request, "settings.security.allowed_networks_hint", ip=(client_ip or '?')) }}</p>
 
-      <button type="submit" class="button">{{ t(request, "common.save") }}</button>
+      <button type="submit" class="button button-secondary">{{ t(request, "common.save") }}</button>
     </form>
   </section>
 
@@ -114,7 +114,9 @@
              placeholder="{{ t(request, 'settings.security.forever') }}"
              value="{{ app_settings.terminal_recording_retention_days if app_settings.terminal_recording_retention_days is not none else '' }}">
       <p class="hint">{{ t(request, "settings.recording.keep_hint") }}</p>
-      <button type="submit" class="button">{{ t(request, "common.save") }}</button>
-      <a class="button button-secondary" href="/audit/terminal-recordings">{{ t(request, "recordings.title") }}</a>
+      <div class="button-row">
+        <button type="submit" class="button button-secondary">{{ t(request, "common.save") }}</button>
+        <a class="button button-secondary" href="/audit/terminal-recordings">{{ t(request, "recordings.title") }}</a>
+      </div>
     </form>
   </section>

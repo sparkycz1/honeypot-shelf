@@ -1,0 +1,14 @@
+{# How one honeypot is doing: a cell of the comb in the logo. Full when it
+   is fine ("ok"), half full when something waits ("warn"), empty when it
+   is broken ("error"). Always next to the words that say it. `worst` picks
+   the level from `app.services.attention`'s problems. #}
+{% macro mark(level) %}
+  <svg class="status-mark status-mark-{{ level }}" viewBox="0 0 14 16" aria-hidden="true">
+    {%- if level == "ok" %}<path class="status-mark-fill" d="M7 1 13 4.5v7L7 15 1 11.5v-7Z"/>
+    {%- elif level == "warn" %}<path class="status-mark-fill" d="M1 8h12v3.5L7 15 1 11.5Z"/>{% endif -%}
+    <path d="M7 1 13 4.5v7L7 15 1 11.5v-7Z"/>
+  </svg>
+{%- endmacro %}
+{% macro worst(problems) -%}
+  {{ "ok" if not problems else ("error" if problems | selectattr("severity", "equalto", "error") | list else "warn") }}
+{%- endmacro %}
