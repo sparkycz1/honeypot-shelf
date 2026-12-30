@@ -254,9 +254,9 @@
       });
 
       render();
-      const actions = honeypotAnchor.querySelector(".page-header-actions") || honeypotAnchor;
-      actions.prepend(button);
-      actions.prepend(blockedHint);
+      const actions = honeypotAnchor.querySelector(".page-header-actions");
+      if (actions) actions.prepend(blockedHint, button);
+      else honeypotAnchor.append(blockedHint, button);
     }
 
     openLiveSocket(url, notifyIfBackgrounded);

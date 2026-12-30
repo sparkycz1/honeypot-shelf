@@ -399,6 +399,8 @@ def main() -> None:
     thread = threading.Thread(target=server.run, daemon=True)
     thread.start()
     while not server.started:
+        if not thread.is_alive():
+            raise SystemExit(f"the app did not start: is port {PORT} in use?")
         time.sleep(0.1)
     try:
         capture(token, honeypot_id, sample_id)

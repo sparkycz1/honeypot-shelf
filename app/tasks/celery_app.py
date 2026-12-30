@@ -2,7 +2,7 @@
 
 Run (both handled by docker-compose.yml — the `worker` and `beat` services):
 
-    celery -A app.tasks.celery_app worker --loglevel=info --concurrency=4
+    celery -A app.tasks.celery_app worker --loglevel=info --autoscale=4,1
     celery -A app.tasks.celery_app beat   --loglevel=info
 
 Broker *and* result backend are the same Redis instance the rest of the app
@@ -24,13 +24,14 @@ test suite and only bites a real Postgres deployment.
 from __future__ import annotations
 
 import asyncio
+import gc
 import logging
 import sys
 from datetime import timedelta
 
 from celery import Celery
 from celery.schedules import crontab
-from celery.signals import worker_process_init
+from celery.signals import worker_before_create_process, worker_process_init
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 
@@ -51,7 +52,7 @@ configure_logging(settings.log_level)
 # Ported from an identical debcontrol change.
 _INTERVAL_SETTING_DEFAULTS: dict[str, int] = {
     "reachability_check_interval_seconds": 60,
-    "facts_refresh_interval_seconds": 600,
+    "facts_refresh_interval_seconds": 3600,
     "monitoring_interval_seconds": 120,
     "opencanary_log_poll_interval_seconds": 120,
     "geoip_refresh_interval_hours": 168,
@@ -181,6 +182,10 @@ celery_app.conf.update(
     task_time_limit=300,
     worker_prefetch_multiplier=1,
     result_expires=3600,
+    # Replace a child after N tasks or once a task leaves it above N KiB
+    # resident (checked after each task, so a running one is never cut short).
+    worker_max_tasks_per_child=settings.celery_worker_max_tasks_per_child or None,
+    worker_max_memory_per_child=(settings.celery_worker_max_memory_per_child_mb * 1024) or None,
 )
 
 _interval_settings = _bootstrap_interval_settings()
@@ -344,6 +349,19 @@ celery_app.conf.beat_schedule = {
 }
 
 
+@worker_before_create_process.connect
+def _freeze_parent_heap(**kwargs: object) -> None:
+    """Runs in the worker's parent just before it forks a child.
+
+    The imported app is shared with each child copy-on-write, but CPython's
+    collector writes into every object it scans, which gives each child its
+    own full copy. `gc.freeze()` keeps those pages out of the collector's
+    reach, so they stay shared.
+    """
+    gc.collect()
+    gc.freeze()
+
+
 @worker_process_init.connect
 def _init_worker_process(**kwargs: object) -> None:
     """Build a fresh engine/session factory inside each forked worker
@@ -354,9 +372,16 @@ def _init_worker_process(**kwargs: object) -> None:
     loop (asyncpg then raises "attached to a different loop"). This only
     applies to the Celery worker's engine — the FastAPI web process keeps
     one long-lived event loop and a real pool."""
+    from app.core import tempdir
     from app.db import session as db_session
 
-    db_session.engine = create_async_engine(settings.database_url, poolclass=NullPool, echo=False)
+    tempdir.ensure()
+    db_session.engine = create_async_engine(
+        settings.database_url,
+        poolclass=NullPool,
+        echo=False,
+        hide_parameters=True,  # see app/db/session.py
+    )
     db_session.AsyncSessionLocal = async_sessionmaker(
         bind=db_session.engine, expire_on_commit=False, autoflush=False
     )

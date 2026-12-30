@@ -57,6 +57,8 @@ services:
     # same as every other part of this app, which needs it (SECRET_KEY,
     # ENCRYPTION_KEY, ... — see .env.example) to even start.
     image: honeypotshelf:local
+    mem_limit: ${VPN_MEM_LIMIT:-256m}
+    cpus: ${VPN_CPUS:-0.5}
     env_file:
       - .env
     environment:
@@ -162,6 +164,8 @@ services:
       - "${APP_BIND_ADDRESS:-0.0.0.0}:${APP_PORT:-8080}:8080"
 
   web:
+    # The netbird CLI keeps small state files in its home directory.
+    read_only: false
     network_mode: "service:vpn"
     ports: !reset []
     volumes:
@@ -174,6 +178,8 @@ services:
         condition: service_healthy
 
   worker:
+    # The netbird CLI keeps small state files in its home directory.
+    read_only: false
     network_mode: "service:vpn"
     volumes:
       - netbird_sock:/var/run/netbird:ro

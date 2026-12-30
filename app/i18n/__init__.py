@@ -192,7 +192,7 @@ def _lookup(locale: Locale, key: str, count: object) -> str | None:
     return None
 
 
-def translate(locale: Locale, key: str, **kwargs: object) -> str:
+def translate(locale: Locale, key: str, /, **kwargs: object) -> str:
     """`locale`'s own string for `key`, falling back to the default
     locale's, falling back to the literal key itself — see module
     docstring. `**kwargs` are `str.format`-substituted into the result

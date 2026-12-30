@@ -19,8 +19,9 @@ import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
-from sqlalchemy import or_, select, update
+from sqlalchemy import case, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm.attributes import set_committed_value
 
 from app.auth import session_policy
 from app.auth import totp as totp_module
@@ -49,13 +50,32 @@ async def find_user_for_login(db: AsyncSession, username: str) -> User | None:
 async def _register_failed_attempt(db: AsyncSession, user: User) -> None:
     # Threshold and duration: Settings -> Security (app.auth.session_policy).
     policy = await session_policy.load_policy(db)
-    user.failed_login_attempts += 1
-    if user.failed_login_attempts >= policy.max_failed_attempts:
+    # A lockout that has run out starts the count again. Both are decided by
+    # the database from the row as it is now, so that attempts made at the
+    # same moment all count.
+    ran_out = User.locked_until <= datetime.now(UTC)
+    counted = await db.execute(
+        update(User)
+        .where(User.id == user.id)
+        .values(
+            failed_login_attempts=case((ran_out, 1), else_=User.failed_login_attempts + 1),
+            locked_until=case((ran_out, None), else_=User.locked_until),
+        )
+        .returning(User.failed_login_attempts, User.locked_until)
+        .execution_options(synchronize_session=False)
+    )
+    attempts, locked_until = counted.one()
+    set_committed_value(user, "failed_login_attempts", attempts)
+    set_committed_value(user, "locked_until", locked_until)
+    if attempts >= policy.max_failed_attempts:
         user.locked_until = datetime.now(UTC) + policy.lockout_duration
     await db.commit()
 
 
-async def _reset_failed_attempts(db: AsyncSession, user: User) -> None:
+async def reset_failed_attempts(db: AsyncSession, user: User) -> None:
+    """Called once somebody is really in — after the *last* factor. A
+    correct password alone must not clear the count: whoever knows it could
+    otherwise try codes forever by typing it again now and then."""
     if user.failed_login_attempts or user.locked_until is not None:
         user.failed_login_attempts = 0
         user.locked_until = None
@@ -102,7 +122,6 @@ async def check_password(
             await _register_failed_attempt(db, user)
             return PasswordCheckResult(ok=False, user=user, reason="invalid_credentials")
 
-    await _reset_failed_attempts(db, user)
     return PasswordCheckResult(ok=True, user=user, reason="")
 
 
@@ -178,7 +197,7 @@ async def verify_totp_step(db: AsyncSession, user: User, code: str) -> bool:
         matched = await consume_recovery_code(db, user, code)
 
     if matched:
-        await _reset_failed_attempts(db, user)
+        await reset_failed_attempts(db, user)
         return True
     await _register_failed_attempt(db, user)
     return False

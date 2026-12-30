@@ -37,6 +37,7 @@ from app.auth.login import (
     consume_recovery_code,
     consume_totp_code,
     find_user_for_login,
+    reset_failed_attempts,
     verify_totp_step,
 )
 from app.auth.oidc import (
@@ -65,7 +66,6 @@ from app.auth.sessions import (
     get_valid_session,
     mark_session_verified,
     read_pending_totp_ticket,
-    read_webauthn_challenge_ticket,
     revoke_all_sessions_for_user,
     revoke_session,
     revoke_session_by_id,
@@ -73,6 +73,7 @@ from app.auth.sessions import (
     set_session_cookie,
     set_webauthn_challenge_cookie,
     stop_impersonation,
+    take_webauthn_challenge,
 )
 from app.auth.ssh_keys import InvalidSshPublicKeyError, parse_ssh_public_keys
 from app.auth.webauthn import WebAuthnError
@@ -219,6 +220,7 @@ async def _finish_login(
 ) -> Response:
     user.last_login_at = datetime.now(UTC)
     await db.commit()
+    await reset_failed_attempts(db, user)
     _session, raw_token = await create_session(
         db,
         user,
@@ -539,7 +541,13 @@ async def totp_challenge_submit(
 
 
 async def _passkey_matches(
-    request: Request, db: AsyncSession, user: User, credential: str, challenge: bytes
+    request: Request,
+    db: AsyncSession,
+    user: User,
+    credential: str,
+    challenge: bytes,
+    *,
+    only_factor: bool,
 ) -> bool:
     """Whether `credential` (the browser's answer to `challenge`) was signed
     by one of `user`'s passkeys. Records the use when it was."""
@@ -552,6 +560,7 @@ async def _passkey_matches(
                     expected_challenge=challenge,
                     request=request,
                     stored=stored,
+                    only_factor=only_factor,
                 )
                 stored.sign_count = verified.new_sign_count
                 stored.last_used_at = datetime.now(UTC)
@@ -600,7 +609,7 @@ async def login_webauthn_options(
     method from `GET /login/password` (`username` names the account
     directly, nothing about it verified yet — see
     `_resolve_webauthn_login_user`)."""
-    user, _is_second_factor = await _resolve_webauthn_login_user(request, db, username)
+    user, is_second_factor = await _resolve_webauthn_login_user(request, db, username)
     if user is None:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -612,7 +621,9 @@ async def login_webauthn_options(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="No passkeys are registered for this account.",
         )
-    options, challenge = webauthn_module.generate_authentication(request, credentials=credentials)
+    options, challenge = webauthn_module.generate_authentication(
+        request, credentials=credentials, only_factor=not is_second_factor
+    )
     response = Response(content=options_to_json(options), media_type="application/json")
     challenge_ticket = create_webauthn_challenge_ticket(
         user_id=user.id, challenge=challenge, purpose="authenticate"
@@ -631,11 +642,10 @@ async def login_webauthn_verify(
 ) -> Response:
     next_url = _safe_next(next)
     user, is_second_factor = await _resolve_webauthn_login_user(request, db, username)
-    challenge_ticket = request.cookies.get(WEBAUTHN_CHALLENGE_COOKIE_NAME)
-    challenge_info = (
-        read_webauthn_challenge_ticket(challenge_ticket, purpose="authenticate")
-        if challenge_ticket
-        else None
+    challenge_info = await take_webauthn_challenge(
+        request.app.state.redis,
+        request.cookies.get(WEBAUTHN_CHALLENGE_COOKIE_NAME),
+        purpose="authenticate",
     )
     if user is None or challenge_info is None or challenge_info[0] != user.id:
         response = RedirectResponse(url="/login", status_code=status.HTTP_303_SEE_OTHER)
@@ -692,7 +702,9 @@ async def login_webauthn_verify(
             summary=f'Blocked passkey sign-in for "{user.username}": account temporarily locked',
         )
 
-    if not await _passkey_matches(request, db, user, credential, challenge):
+    if not await _passkey_matches(
+        request, db, user, credential, challenge, only_factor=not is_second_factor
+    ):
         return await _failure(
             error="Passkey sign-in failed.",
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -849,6 +861,22 @@ async def oidc_callback(request: Request, db: AsyncSession = Depends(get_db)) ->
 
     claim_name = app_settings.oidc_username_claim
     claim_value = str(claims.get(claim_name) or "").strip()
+    if claim_name == "email" and str(claims.get("email_verified", "")).lower() == "false":
+        # Matching accounts by an e-mail the provider itself says it has
+        # NOT verified would let anyone who can register that address at the
+        # provider sign in as the Honeypot Shelf account with it. Only an explicit
+        # `false` is refused: many providers (Entra ID among them) don't send
+        # `email_verified` at all, for addresses they manage themselves.
+        await log_event(
+            db,
+            request=request,
+            action="user.login",
+            summary=f'Blocked OIDC login: provider marks email="{claim_value}" as unverified',
+            outcome=AuditOutcome.DENIED,
+        )
+        return RedirectResponse(
+            url="/login?oidc_error=no_account", status_code=status.HTTP_303_SEE_OTHER
+        )
     user = await find_user_for_login(db, claim_value) if claim_value else None
     if user is None or not user.is_active or user.auth_provider != AuthProvider.OIDC:
         await log_event(
@@ -946,6 +974,7 @@ async def confirm_identity_form(
 async def _confirmed(
     request: Request, db: AsyncSession, user: User, next_url: str, *, method: str
 ) -> Response:
+    await reset_failed_attempts(db, user)
     await mark_session_verified(db, request.state.session.id)
     await log_event(
         db,
@@ -1026,7 +1055,9 @@ async def confirm_webauthn_options(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="No passkeys are registered for this account.",
         )
-    options, challenge = webauthn_module.generate_authentication(request, credentials=credentials)
+    options, challenge = webauthn_module.generate_authentication(
+        request, credentials=credentials, only_factor=False
+    )
     response = Response(content=options_to_json(options), media_type="application/json")
     set_webauthn_challenge_cookie(
         response,
@@ -1045,14 +1076,19 @@ async def confirm_webauthn_verify(
     repeat: bool = Form(False),
 ) -> Response:
     next_url = _safe_next(next)
-    ticket = request.cookies.get(WEBAUTHN_CHALLENGE_COOKIE_NAME)
-    challenge = read_webauthn_challenge_ticket(ticket, purpose="confirm") if ticket else None
+    challenge = await take_webauthn_challenge(
+        request.app.state.redis,
+        request.cookies.get(WEBAUTHN_CHALLENGE_COOKIE_NAME),
+        purpose="confirm",
+    )
     if (
         request.state.impersonator is None
         and challenge is not None
         and challenge[0] == user.id
         and await _within_rate_limit(request, bucket="totp", limit=_TOTP_RATE_LIMIT)
-        and await _passkey_matches(request, db, user, credential, challenge[1])
+        and await _passkey_matches(
+            request, db, user, credential, challenge[1], only_factor=False
+        )
     ):
         response = await _confirmed(request, db, user, next_url, method="passkey")
     else:
@@ -1273,6 +1309,7 @@ async def change_own_password(
     user.password_hash = await hash_password_async(new_password)
     user.must_change_password = False
     await db.commit()
+    await reset_failed_attempts(db, user)
     # A password is often changed because someone else knows it: whoever is
     # still signed in with the old one is signed out.
     await revoke_all_sessions_for_user(
@@ -1493,11 +1530,10 @@ async def webauthn_register_verify(
 ) -> Response:
     user = await db.get(User, current_user.id)
     assert user is not None
-    challenge_ticket = request.cookies.get(WEBAUTHN_CHALLENGE_COOKIE_NAME)
-    challenge_info = (
-        read_webauthn_challenge_ticket(challenge_ticket, purpose="register")
-        if challenge_ticket
-        else None
+    challenge_info = await take_webauthn_challenge(
+        request.app.state.redis,
+        request.cookies.get(WEBAUTHN_CHALLENGE_COOKIE_NAME),
+        purpose="register",
     )
     if challenge_info is None or challenge_info[0] != user.id:
         return await _render_account(

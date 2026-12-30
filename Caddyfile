@@ -23,13 +23,8 @@
 
 	encode zstd gzip
 
-	# No route here accepts a file upload (there is none in the app) — the
-	# largest legitimate body is a pasted runbook, SSH key, or a honeypot/
-	# company config JSON/CSV import, all comfortably under a few hundred
-	# KB even for a large fleet. 5MB is generous headroom against those
-	# while capping an oversized POST (accidental or malicious) before it
-	# reaches `web` at all, rather than relying on the app process to
-	# notice and reject one.
+	# The largest ordinary body is a pasted key or an import. Raise this before
+	# you upload a full backup to restore (Settings -> Backup & restore).
 	request_body {
 		max_size 5MB
 	}
