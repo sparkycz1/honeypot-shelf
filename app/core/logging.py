@@ -42,4 +42,7 @@ def configure_logging(level: str = "INFO") -> None:
     # Quiet down very chatty libraries so our own messages don't get lost.
     logging.getLogger("asyncssh").setLevel(max(logging.INFO, root.level))
     logging.getLogger("uvicorn.access").addFilter(_hide_blocklist_token)
+    # At INFO httpx2 logs every request's full URL, and a webhook's or a
+    # download's URL carries its secret.
+    logging.getLogger("httpx2").setLevel(logging.WARNING)
     logging.getLogger("sqlalchemy.engine").setLevel(logging.WARNING)

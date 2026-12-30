@@ -1999,6 +1999,8 @@ a.htmx-request, .link-button.htmx-request { opacity: 0.6; cursor: progress; }
   font-variant-numeric: tabular-nums;
 }
 .chart-y span { width: auto; justify-content: flex-end; }
+/* The newest label ends where the plot does, so it never leaves the card. */
+.chart-x span:last-child:not(:first-child) { justify-content: flex-end; }
 
 .chart-plot {
   grid-area: plot;

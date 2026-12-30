@@ -35,6 +35,10 @@ x-app-image: &app-image
     # to UTC if unset. Deliberately global, not per-schedule — see
     # wiki/Architecture.md.
     TZ: ${TZ:-UTC}
+    # Big temporary files (a full backup, a GeoIP download) on the data
+    # volume rather than in the in-memory /tmp. Created at start
+    # (app.core.tempdir); Python falls back to /tmp while it doesn't exist.
+    TMPDIR: /app/data/tmp
   restart: unless-stopped
   # web/worker/beat/migrate run as an unprivileged user and need no Linux
   # capability at all (reachability is a plain TCP connect), so drop them
@@ -45,6 +49,15 @@ x-app-image: &app-image
     - ALL
   security_opt:
     - no-new-privileges:true
+  # The image's own files can't be changed from inside a running container.
+  # What the app writes goes to the data volume (/app/data) and to a small
+  # in-memory /tmp. Set HONEYPOTSHELF_READ_ONLY=false in .env if something of
+  # your own needs to write into the container.
+  read_only: ${HONEYPOTSHELF_READ_ONLY:-true}
+  tmpfs:
+    - /tmp:size=64m,mode=1777
+  # A runaway fork can't exhaust the host's process table.
+  pids_limit: ${HONEYPOTSHELF_PIDS_LIMIT:-512}
 
 # Which optional services run is chosen with Compose profiles, set once in
 # .env as COMPOSE_PROFILES (comma-separated) — see wiki/Installation:
@@ -65,6 +78,11 @@ x-app-image: &app-image
 # and keeps that volume untouched as a backup. scripts/switch_db.sh does the
 # whole switch in one command.
 
+# Most memory and CPU each container may use. Every number comes from .env
+# (<SERVICE>_MEM_LIMIT, <SERVICE>_CPUS) and defaults to what about 50 honeypots
+# need; 0 = no limit. How to size a bigger fleet: wiki/Host-Requirements.
+# Docker refuses to start a container with more CPUs than the host has, so
+# no default goes above 1.
 services:
   db:
     profiles: [postgres]
@@ -72,29 +90,29 @@ services:
     # would silently pull newer minor releases on a rebuild. Bump this
     # deliberately (and re-test) rather than letting it happen implicitly.
     image: postgres:18.7
+    mem_limit: ${DB_MEM_LIMIT:-512m}
+    cpus: ${DB_CPUS:-1.0}
+    security_opt:
+      - no-new-privileges:true
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
       POSTGRES_DB: ${POSTGRES_DB}
       TZ: ${TZ:-UTC}
-    # Tuning knobs, active from the very first `docker compose up` — sized
-    # for a fleet up to roughly 100 honeypots while staying RAM-conscious
-    # (well under Postgres' own stock "assume a big dedicated box"
-    # numbers), with autovacuum scale factors lowered so it keeps up with
-    # this app's nightly retention purges. Fully overridable via the same
-    # .env vars for a bigger fleet/host — see wiki/Installation.md.
-    # Ported from an identical debcontrol change.
+    # Sized for DB_MEM_LIMIT; override through .env, see
+    # wiki/Host-Requirements. Autovacuum runs more often than stock so it
+    # keeps up with the nightly retention purges.
     command:
       - "postgres"
       - "-c"
-      - "shared_buffers=${POSTGRES_SHARED_BUFFERS:-256MB}"
+      - "shared_buffers=${POSTGRES_SHARED_BUFFERS:-128MB}"
       - "-c"
-      - "effective_cache_size=${POSTGRES_EFFECTIVE_CACHE_SIZE:-768MB}"
+      - "effective_cache_size=${POSTGRES_EFFECTIVE_CACHE_SIZE:-384MB}"
       - "-c"
       - "work_mem=${POSTGRES_WORK_MEM:-8MB}"
       - "-c"
-      - "maintenance_work_mem=${POSTGRES_MAINTENANCE_WORK_MEM:-128MB}"
+      - "maintenance_work_mem=${POSTGRES_MAINTENANCE_WORK_MEM:-64MB}"
       - "-c"
       - "autovacuum_vacuum_scale_factor=${POSTGRES_AUTOVACUUM_VACUUM_SCALE_FACTOR:-0.05}"
       - "-c"
@@ -130,6 +148,10 @@ services:
   timescaledb:
     profiles: [timescaledb]
     image: timescale/timescaledb:2.32.3-pg18
+    mem_limit: ${DB_MEM_LIMIT:-512m}
+    cpus: ${DB_CPUS:-1.0}
+    security_opt:
+      - no-new-privileges:true
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER}
@@ -147,13 +169,13 @@ services:
       - -c
       - timescaledb.telemetry_level=off
       - -c
-      - shared_buffers=${POSTGRES_SHARED_BUFFERS:-256MB}
+      - shared_buffers=${POSTGRES_SHARED_BUFFERS:-128MB}
       - -c
-      - effective_cache_size=${POSTGRES_EFFECTIVE_CACHE_SIZE:-768MB}
+      - effective_cache_size=${POSTGRES_EFFECTIVE_CACHE_SIZE:-384MB}
       - -c
       - work_mem=${POSTGRES_WORK_MEM:-8MB}
       - -c
-      - maintenance_work_mem=${POSTGRES_MAINTENANCE_WORK_MEM:-128MB}
+      - maintenance_work_mem=${POSTGRES_MAINTENANCE_WORK_MEM:-64MB}
       - -c
       - autovacuum_vacuum_scale_factor=${POSTGRES_AUTOVACUUM_VACUUM_SCALE_FACTOR:-0.05}
       - -c
@@ -187,6 +209,8 @@ services:
   import-from-postgres:
     profiles: [timescaledb]
     image: postgres:18.7
+    mem_limit: ${DB_MEM_LIMIT:-512m}
+    cpus: ${DB_CPUS:-1.0}
     restart: "no"
     entrypoint: ["bash", "/db_import.sh"]
     environment: &db-import-env
@@ -208,6 +232,8 @@ services:
   import-from-timescaledb:
     profiles: [postgres]
     image: timescale/timescaledb:2.32.3-pg18
+    mem_limit: ${DB_MEM_LIMIT:-512m}
+    cpus: ${DB_CPUS:-1.0}
     restart: "no"
     entrypoint: ["bash", "/db_import.sh"]
     environment: *db-import-env
@@ -224,26 +250,50 @@ services:
   redis:
     # Same reasoning as the Postgres image above — pinned to an exact patch.
     image: redis:8.12.2
+    mem_limit: ${REDIS_MEM_LIMIT:-128m}
+    cpus: ${REDIS_CPUS:-0.5}
+    security_opt:
+      - no-new-privileges:true
     restart: unless-stopped
     environment:
       TZ: ${TZ:-UTC}
-      # Only ever read inside the container by the healthcheck below
-      # ($${REDIS_PASSWORD}, resolved by the container's own shell at
-      # healthcheck time) — the server itself gets its password from the
-      # command-line arg, substituted by Compose from the host/.env value
-      # at parse time, same as it always did.
-      REDIS_PASSWORD: ${REDIS_PASSWORD}
-    command: ["redis-server", "--requirepass", "${REDIS_PASSWORD}"]
+    # The password reaches Redis as a Compose secret (a file under
+    # /run/secrets/, fed from REDIS_PASSWORD in .env), never as a
+    # command-line argument or a container environment variable — both of
+    # which `docker inspect` and `ps` show to anyone who can run them. The
+    # shell writes it into a private config file and hands over to the
+    # image's own entrypoint, which still drops to the `redis` user and
+    # leaves redis-server as PID 1 (clean shutdown, same /data dir).
+    # `"` and `\` are escaped for Redis' quoted-string config syntax.
+    #
+    # maxmemory stays below the container's limit, so a full queue is a
+    # clear error in the logs instead of a killed Redis.
+    secrets:
+      - redis_password
+    command:
+      - sh
+      - -c
+      - |
+        set -eu
+        mkdir -p /run/redis-config
+        umask 077
+        password="$$(sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' /run/secrets/redis_password)"
+        printf 'requirepass "%s"\nmaxmemory ${REDIS_MAXMEMORY:-96mb}\n' "$$password" > /run/redis-config/redis.conf
+        exec docker-entrypoint.sh redis-server /run/redis-config/redis.conf
     volumes:
       - redis_data:/data
     healthcheck:
-      test: ["CMD-SHELL", "redis-cli -a $${REDIS_PASSWORD} ping | grep -q PONG"]
+      # REDISCLI_AUTH instead of `-a`: keeps the password out of the
+      # healthcheck's own process arguments too.
+      test: ["CMD-SHELL", "REDISCLI_AUTH=\"$$(cat /run/secrets/redis_password)\" redis-cli ping | grep -q PONG"]
       interval: 5s
       timeout: 5s
       retries: 10
 
   migrate:
     <<: *app-image
+    mem_limit: ${MIGRATE_MEM_LIMIT:-512m}
+    cpus: ${MIGRATE_CPUS:-1.0}
     restart: "no"
     # app.db.precheck first: a clear message instead of a connection error
     # when no database profile is on and no own database is configured, or
@@ -261,6 +311,8 @@ services:
 
   web:
     <<: *app-image
+    mem_limit: ${WEB_MEM_LIMIT:-512m}
+    cpus: ${WEB_CPUS:-1.0}
     ports:
       # Host port is configurable via APP_PORT in .env (default 8080); the
       # container always listens on 8080 internally. Published on all
@@ -308,16 +360,24 @@ services:
   # replicas — every task is idempotent enough for that, and Redis hands each
   # message to exactly one worker.
   #
-  # --concurrency=10 keeps the previous queue's ceiling of 10 jobs in flight.
-  # Each concurrency slot is a forked child process, which rebuilds its own DB
-  # engine after the fork — see app/tasks/celery_app.py for why that matters.
-  # Only a handful of daily housekeeping jobs run here (see that module) —
-  # a low concurrency is plenty; raise it only if event volume/company count
-  # grows enough to make the daily sweeps slow.
+  # Up to CELERY_WORKER_CONCURRENCY (default 4) jobs run at once, each in its
+  # own forked child. The worker grows to that many only while jobs wait and
+  # shrinks back to CELERY_WORKER_MIN_CONCURRENCY (default 1) when quiet.
+  # Raise the maximum together with WORKER_MEM_LIMIT for a bigger fleet, see
+  # wiki/Host-Requirements.
   worker:
     <<: *app-image
+    mem_limit: ${WORKER_MEM_LIMIT:-1g}
+    cpus: ${WORKER_CPUS:-1.0}
     command:
-      ["celery", "-A", "app.tasks.celery_app", "worker", "--loglevel=info", "--concurrency=4"]
+      [
+        "celery",
+        "-A",
+        "app.tasks.celery_app",
+        "worker",
+        "--loglevel=info",
+        "--autoscale=${CELERY_WORKER_CONCURRENCY:-4},${CELERY_WORKER_MIN_CONCURRENCY:-1}",
+      ]
     volumes:
       - app_data:/app/data
     depends_on:
@@ -340,11 +400,7 @@ services:
     # Celery's own monitoring (Flower, `celery inspect`) is for, not a
     # container healthcheck.
     healthcheck:
-      test:
-        [
-          "CMD-SHELL",
-          "python -c \"import os,sys\nexcl={os.getpid(),os.getppid()}\nfound=False\nfor p in os.listdir('/proc'):\n if not p.isdigit() or int(p) in excl: continue\n try: data=open(f'/proc/{p}/cmdline','rb').read()\n except OSError: continue\n if b'worker' in data: found=True; break\nsys.exit(0 if found else 1)\"",
-        ]
+      test: ["CMD", "python", "scripts/healthcheck_celery.py", "worker"]
       interval: 30s
       timeout: 5s
       start_period: 10s
@@ -363,7 +419,9 @@ services:
   # once at startup, so restart this service after changing any of them.
   beat:
     <<: *app-image
-    command: ["celery", "-A", "app.tasks.celery_app", "beat", "--loglevel=info"]
+    mem_limit: ${BEAT_MEM_LIMIT:-256m}
+    cpus: ${BEAT_CPUS:-0.25}
+    command: ["celery", "-A", "app.tasks.celery_app", "beat", "--loglevel=info", "--schedule=/tmp/celerybeat-schedule"]
     depends_on:
       redis:
         condition: service_healthy
@@ -381,11 +439,7 @@ services:
     # nothing answers on its behalf), so this is a plain liveness check
     # too - not a claim that its schedule is actually firing correctly.
     healthcheck:
-      test:
-        [
-          "CMD-SHELL",
-          "python -c \"import os,sys\nexcl={os.getpid(),os.getppid()}\nfound=False\nfor p in os.listdir('/proc'):\n if not p.isdigit() or int(p) in excl: continue\n try: data=open(f'/proc/{p}/cmdline','rb').read()\n except OSError: continue\n if b'beat' in data: found=True; break\nsys.exit(0 if found else 1)\"",
-        ]
+      test: ["CMD", "python", "scripts/healthcheck_celery.py", "beat"]
       interval: 30s
       timeout: 5s
       start_period: 10s
@@ -403,6 +457,10 @@ services:
     # a floating `caddy:2` tag would silently pick up a new release on
     # every rebuild. Bump deliberately.
     image: caddy:2.11.9
+    mem_limit: ${CADDY_MEM_LIMIT:-128m}
+    cpus: ${CADDY_CPUS:-0.5}
+    security_opt:
+      - no-new-privileges:true
     restart: unless-stopped
     env_file:
       - .env
@@ -427,3 +485,9 @@ volumes:
   app_data:
   caddy_data:
   caddy_config:
+
+# Needs Docker Compose 2.23.1+ (an `environment:` secret source). The value
+# is still REDIS_PASSWORD from .env.
+secrets:
+  redis_password:
+    environment: REDIS_PASSWORD

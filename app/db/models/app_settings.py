@@ -105,7 +105,7 @@ class AppSettings(Base):
     # up a change" contract this had back when it was
     # FACTS_REFRESH_INTERVAL_SECONDS in .env.
     facts_refresh_interval_seconds: Mapped[int] = mapped_column(
-        Integer, default=600, nullable=False
+        Integer, default=3600, nullable=False
     )
     # How often (seconds) the "is it alive" status badge's reachability
     # sweep (a plain TCP connect, no authentication) runs for every

@@ -406,7 +406,7 @@ async def test_confirming_with_a_passkey(
         user_id = await db.scalar(select(User.id))
     await _add_passkey(db_session_factory, user_id)
 
-    async def matches(*_args: object) -> bool:
+    async def matches(*_args: object, **_kwargs: object) -> bool:
         return True
 
     monkeypatch.setattr(auth_routes, "_passkey_matches", matches)

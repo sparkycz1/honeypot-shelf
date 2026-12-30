@@ -52,6 +52,7 @@ import httpx2
 from sqlalchemy import delete
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core import tempdir
 from app.core.security import decrypt_secret
 from app.db.models.app_settings import AppSettings
 from app.db.models.geoip_database import ASN_ID, SINGLETON_ID, GeoipDatabase
@@ -120,7 +121,7 @@ def _validate_mmdb(data: bytes, kind: str | None = None) -> None:
     `_ReaderCache` below), so this writes a throwaway temp file just for
     the check. Raises `GeoipDownloadError` on anything that isn't a valid
     MaxMind DB file."""
-    fd, path = tempfile.mkstemp(suffix=".mmdb", prefix="honeypotshelf-geoip-validate-")
+    fd, path = tempfile.mkstemp(suffix=".mmdb", prefix=f"{tempdir.PREFIX}geoip-validate-")
     try:
         with os.fdopen(fd, "wb") as f:
             f.write(data)
@@ -265,7 +266,7 @@ class _ReaderCache:
             return self._reader
 
         self._reset()
-        fd, path = tempfile.mkstemp(suffix=".mmdb", prefix="honeypotshelf-geoip-")
+        fd, path = tempfile.mkstemp(suffix=".mmdb", prefix=f"{tempdir.PREFIX}geoip-")
         try:
             with os.fdopen(fd, "wb") as f:
                 f.write(row.mmdb_data)

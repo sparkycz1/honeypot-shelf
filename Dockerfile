@@ -127,7 +127,11 @@ ENV PATH="/opt/venv/bin:$PATH" \
     # to the working directory on their own — a plain `python
     # scripts/create_admin.py` invocation (docker compose exec) doesn't
     # get that same treatment, so it needs /app on sys.path explicitly.
-    PYTHONPATH=/app
+    PYTHONPATH=/app \
+    # glibc gives every allocating thread its own malloc arena, each holding
+    # on to freed memory. asyncio on one thread gains nothing from them, but
+    # each Celery worker child grows by tens of MB. Two is the usual setting.
+    MALLOC_ARENA_MAX=2
 
 COPY --from=builder /opt/venv /opt/venv
 

@@ -19,6 +19,7 @@ from starlette.middleware.sessions import SessionMiddleware
 
 from app.auth.middleware import require_auth
 from app.auth.reauth import ReauthRequiredError, reauth_response
+from app.core import tempdir
 from app.core.app_settings import get_or_create_app_settings
 from app.core.config import get_settings
 from app.core.logging import configure_logging
@@ -175,6 +176,7 @@ async def _reconnect_vpn_if_configured() -> None:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
+    tempdir.ensure()
     # One long-lived Redis connection pool for the login rate limiter
     # (app.auth.rate_limit) — nothing to do with the Celery broker, which
     # talks to Redis from the worker processes on its own.

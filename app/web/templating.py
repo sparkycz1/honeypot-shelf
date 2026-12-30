@@ -34,6 +34,10 @@ from app.web.os_logos import badge_for
 TEMPLATES_DIR = Path(__file__).resolve().parent / "templates"
 
 templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
+# The lines that only hold `{% if %}`, `{% for %}` and the like leave nothing
+# behind in the page. Every row of a long table repeats them.
+templates.env.trim_blocks = True
+templates.env.lstrip_blocks = True
 templates.env.autoescape = True
 
 

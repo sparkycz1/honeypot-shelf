@@ -20,6 +20,9 @@ engine = create_async_engine(
     pool_size=settings.db_pool_size,
     max_overflow=settings.db_max_overflow,
     echo=False,
+    # Error texts end up in logs: never with the values a statement carried
+    # (hashes, encrypted secrets, addresses).
+    hide_parameters=True,
 )
 
 AsyncSessionLocal = async_sessionmaker(

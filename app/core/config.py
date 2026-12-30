@@ -43,8 +43,19 @@ class Settings(BaseSettings):
     # SQLAlchemy async engine pool sizing for the **web** process only — see
     # app/db/session.py. (The Celery worker's own per-child engine uses
     # NullPool instead — see app/tasks/celery_app.py's `_init_worker_process`.)
-    db_pool_size: int = Field(default=10, alias="DB_POOL_SIZE")
-    db_max_overflow: int = Field(default=20, alias="DB_MAX_OVERFLOW")
+    db_pool_size: int = Field(default=5, alias="DB_POOL_SIZE")
+    db_max_overflow: int = Field(default=10, alias="DB_MAX_OVERFLOW")
+
+    # Celery worker child recycling (app/tasks/celery_app.py): a forked
+    # child is replaced by a fresh one after this many tasks, or after a
+    # task leaves it above this much resident memory (MiB), so the worker's
+    # memory stays flat over weeks of uptime. 0 turns either one off.
+    celery_worker_max_tasks_per_child: int = Field(
+        default=200, ge=0, alias="CELERY_WORKER_MAX_TASKS_PER_CHILD"
+    )
+    celery_worker_max_memory_per_child_mb: int = Field(
+        default=300, ge=0, alias="CELERY_WORKER_MAX_MEMORY_PER_CHILD_MB"
+    )
 
     # --- Redis (Celery broker + result backend, and the login rate limiter) ---
     redis_password: SecretStr = Field(alias="REDIS_PASSWORD")

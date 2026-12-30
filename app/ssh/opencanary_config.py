@@ -378,10 +378,6 @@ def _get_nested(config: dict[str, Any], key: str) -> Any:
     return config.get(key)
 
 
-def _set_nested(config: dict[str, Any], key: str, value: Any) -> None:
-    config[key] = value
-
-
 def parse_config(raw: str) -> dict[str, Any]:
     """The config is a flat JSON object keyed by dotted strings
     (`"ftp.port"`, not nested `{"ftp": {"port": ...}}`) — OpenCanary's own

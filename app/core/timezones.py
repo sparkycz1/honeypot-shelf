@@ -6,8 +6,6 @@ from __future__ import annotations
 from functools import lru_cache
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError, available_timezones
 
-from app.core.config import get_settings
-
 
 @lru_cache
 def zone(name: str) -> ZoneInfo:
@@ -18,11 +16,6 @@ def zone(name: str) -> ZoneInfo:
         return ZoneInfo(name)
     except (ZoneInfoNotFoundError, ValueError):
         return ZoneInfo("UTC")
-
-
-def display_zone() -> ZoneInfo:
-    """The zone every timestamp is shown in (`TZ`, default UTC)."""
-    return zone(get_settings().tz)
 
 
 def is_valid_timezone(name: str) -> bool:
