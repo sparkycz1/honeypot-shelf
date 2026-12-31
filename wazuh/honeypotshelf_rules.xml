@@ -439,4 +439,31 @@
     <description>Honeypot Shelf: custom OpenCanary event on "$(honeypot)" from $(src_ip)</description>
   </rule>
 
+  <!-- Cowrie and Dionaea: every line of their logs arrives, so what is not
+       an action of an attacker stays at a low level. -->
+  <rule id="107070" level="3">
+    <if_sid>107001</if_sid>
+    <field name="type" type="pcre2">^(cowrie|dionaea)\.</field>
+    <description>Honeypot Shelf: $(label) on honeypot "$(honeypot)"</description>
+  </rule>
+
+  <rule id="107071" level="8">
+    <if_sid>107070</if_sid>
+    <field name="type" type="pcre2">^(cowrie\.session\.connect|dionaea\.connection\.)</field>
+    <description>Honeypot Shelf: $(label) on "$(honeypot)" from $(src_ip)</description>
+  </rule>
+
+  <rule id="107072" level="8">
+    <if_sid>107070</if_sid>
+    <field name="type" type="pcre2">^(cowrie|dionaea)\.login\.</field>
+    <description>Honeypot Shelf: $(label) on "$(honeypot)" from $(src_ip)</description>
+    <group>authentication_failed,</group>
+  </rule>
+
+  <rule id="107073" level="10">
+    <if_sid>107070</if_sid>
+    <field name="type" type="pcre2">^cowrie\.(command\.input|session\.file_(up|down)load|telnet\.exploit_)</field>
+    <description>Honeypot Shelf: $(label) on "$(honeypot)" from $(src_ip)</description>
+  </rule>
+
 </group>

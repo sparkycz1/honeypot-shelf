@@ -1,0 +1,12 @@
+{# Names what runs on a honeypot that is not OpenCanary, the default. #}
+{% macro mode_badge(request, honeypot) %}{% if not is_configurable(honeypot) %}<span class="badge badge-plain" title="{{ t(request, 'message.honeypot_read_only') }}">{{ mode_info(honeypot).name }}</span>{% endif %}{% endmacro %}
+
+{# Cowrie and Dionaea: the last poll could not read their log. #}
+{% macro log_alert(request, honeypot) %}
+  {% if honeypot.log_unreadable %}
+    <div class="alert alert-error">
+      <p>{{ t(request, 'honeypots.log_path.unreadable', path=honeypot.opencanary_log_path, username=honeypot.username) }}</p>
+      <p class="hint">{{ t(request, 'honeypots.log_path.unreadable_fix') }}{% if not is_configurable(honeypot) and honeypot.mode == 'dionaea' %} {{ t(request, 'honeypots.log_path.dionaea_hint') }}{% endif %}</p>
+    </div>
+  {% endif %}
+{% endmacro %}

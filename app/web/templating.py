@@ -24,7 +24,13 @@ from app.core.version import APP_VERSION, get_git_commit
 from app.i18n import DEFAULT_LOCALE_CODE, get_locale, translate_message
 from app.i18n import country_name as _country_name
 from app.i18n import translate as _translate
-from app.services import acknowledgements, attention, honeypot_status, ui_theme
+from app.services import (
+    acknowledgements,
+    attention,
+    honeypot_modes,
+    honeypot_status,
+    ui_theme,
+)
 from app.services.geoip_display import country_flag, is_internal_address
 from app.services.opencanary_logtypes import localized_logtype_label, logtype_label
 from app.ssh.updates import reboot_hint_packages
@@ -99,6 +105,8 @@ def _chart(*args: Any, **kwargs: Any) -> charts.Chart:
 templates.env.globals["chart"] = _chart
 templates.env.globals["chart_palette"] = charts.PALETTE
 templates.env.globals["canary_status"] = lambda honeypot: honeypot_status.status_of(honeypot).value
+templates.env.globals["mode_info"] = honeypot_modes.mode_info
+templates.env.globals["is_configurable"] = honeypot_modes.is_configurable
 templates.env.globals["ack_active"] = acknowledgements.is_active
 templates.env.globals["ack_durations"] = acknowledgements.DURATION_CHOICES
 templates.env.globals["noise_interfaces"] = charts.noise_interfaces

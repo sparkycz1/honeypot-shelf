@@ -1,6 +1,6 @@
 {# The two independent "is this honeypot alive" signals, each under its
    own name and always side by side: whether its SSH port answers
-   (`Honeypot.is_reachable`) and whether its OpenCanary log is being read
+   (`Honeypot.is_reachable`) and whether its own log is being read
    (`app.services.honeypot_status`). Neither is ever called just
    "online" — one can be fine while the other is down. #}
 {% macro liveness_badges(request, honeypot) %}
@@ -13,10 +13,10 @@
   {% endif %}
   {% set canary = canary_status(honeypot) %}
   {% if canary == 'online' %}
-    <span class="badge badge-ok" title="{{ t(request, 'status.canary.hint') }}">{{ t(request, 'status.canary.online') }}</span>
+    <span class="badge badge-ok" title="{{ t(request, 'status.canary.hint', name=mode_info(honeypot).name) }}">{{ t(request, 'status.canary.online', name=mode_info(honeypot).name) }}</span>
   {% elif canary == 'offline' %}
-    <span class="badge badge-error" title="{{ t(request, 'status.canary.hint') }}">{{ t(request, 'status.canary.offline') }}</span>
+    <span class="badge badge-error" title="{{ t(request, 'status.canary.hint', name=mode_info(honeypot).name) }}">{{ t(request, 'status.canary.offline', name=mode_info(honeypot).name) }}</span>
   {% else %}
-    <span class="badge badge-warn" title="{{ t(request, 'status.canary.hint') }}">{{ t(request, 'status.canary.never_seen') }}</span>
+    <span class="badge badge-warn" title="{{ t(request, 'status.canary.hint', name=mode_info(honeypot).name) }}">{{ t(request, 'status.canary.never_seen', name=mode_info(honeypot).name) }}</span>
   {% endif %}
 {% endmacro %}

@@ -84,6 +84,7 @@ async def follow_logs_websocket(websocket: WebSocket, honeypot_id: uuid.UUID) ->
             search=search,
             priority=params.get("priority", ""),
             unit=params.get("unit", ""),
+            own_log=honeypot.opencanary_log_path,
         )
     except LogAccessError as exc:
         await websocket.close(code=status.WS_1008_POLICY_VIOLATION, reason=str(exc)[:120])

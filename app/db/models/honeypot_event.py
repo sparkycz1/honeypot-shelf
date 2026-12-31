@@ -79,7 +79,7 @@ class HoneypotEvent(Base):
     src_asn: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     src_as_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
 
-    # The full OpenCanary payload (logdata + common fields), untouched —
+    # The full log line (of OpenCanary, Cowrie or Dionaea), untouched —
     # source of truth for anything not promoted to its own column above.
     raw: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
 

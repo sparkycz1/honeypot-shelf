@@ -20,6 +20,7 @@ from app.db.models.company import Company
 from app.db.models.honeypot import Honeypot
 from app.db.models.honeypot_event import HoneypotEvent
 from app.db.models.user import User
+from app.services import foreign_events
 from app.services.geoip import get_asn_reader, lookup_provider
 
 PAGE_SIZE = 50
@@ -250,14 +251,32 @@ async def get_event(db: AsyncSession, user: User, event_id: uuid.UUID) -> Honeyp
 _MAX_VALUE_LENGTH = 2000
 
 
+def _logdata(event: HoneypotEvent) -> dict[str, object]:
+    """What the honeypot recorded about the attempt."""
+    if not isinstance(event.raw, dict):
+        return {}
+    if foreign_events.is_foreign(event.event_type):
+        return foreign_events.details(event.event_type, event.raw)
+    logdata = event.raw.get("logdata")
+    return logdata if isinstance(logdata, dict) else {}
+
+
+def _tried(event: HoneypotEvent) -> list[tuple[object, object]]:
+    """The (user name, password) pairs tried in one event."""
+    if foreign_events.is_foreign(event.event_type):
+        line = event.raw if isinstance(event.raw, dict) else {}
+        return list(foreign_events.credentials(event.event_type, line))
+    logdata = _logdata(event)
+    return [(logdata.get("USERNAME"), logdata.get("PASSWORD"))]
+
+
 def reported_fields(event: HoneypotEvent) -> list[tuple[str, str]]:
-    """What OpenCanary recorded about the attempt — the `logdata` part of
-    the payload (the user name and password tried, the client version, the
-    requested path...) as `(name, value)` pairs in a stable order. Values
-    come from whoever connected to the honeypot: text only, never trusted."""
-    logdata = event.raw.get("logdata") if isinstance(event.raw, dict) else None
-    if not isinstance(logdata, dict):
-        return []
+    """What the honeypot recorded about the attempt — OpenCanary's `logdata`,
+    or the rest of a Cowrie or Dionaea line (the user name and password
+    tried, the client version, the requested path...) as `(name, value)`
+    pairs in a stable order. Values come from whoever connected to the
+    honeypot: text only, never trusted."""
+    logdata = _logdata(event)
     rows: list[tuple[str, str]] = []
     for key in sorted(logdata, key=str):
         value = logdata[key]
@@ -361,14 +380,11 @@ async def source_summary(db: AsyncSession, user: User, src_ip: str) -> SourceSum
     )
     tried: dict[tuple[str, str], int] = {}
     for event in sample:
-        logdata = event.raw.get("logdata") if isinstance(event.raw, dict) else None
-        if not isinstance(logdata, dict):
-            continue
-        username, password = logdata.get("USERNAME"), logdata.get("PASSWORD")
-        if username is None and password is None:
-            continue
-        key = (_text(username or "")[:200], _text(password or "")[:200])
-        tried[key] = tried.get(key, 0) + 1
+        for username, password in _tried(event):
+            if username is None and password is None:
+                continue
+            key = (_text(username or "")[:200], _text(password or "")[:200])
+            tried[key] = tried.get(key, 0) + 1
     newest = sample[0]
     asn, as_name = newest.src_asn, newest.src_as_name
     if asn is None:

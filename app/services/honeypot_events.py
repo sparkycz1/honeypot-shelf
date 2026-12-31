@@ -19,6 +19,7 @@ from typing import Any
 
 from app.db.models.honeypot import Honeypot
 from app.db.models.honeypot_event import HoneypotEvent
+from app.services import foreign_events
 
 # `HoneypotEvent.event_type` / `src_ip` column widths, and the port range.
 _EVENT_TYPE_MAX_LENGTH = 100
@@ -105,5 +106,20 @@ def build_event(honeypot: Honeypot, payload: dict[str, Any]) -> HoneypotEvent:
         src_port=_coerce_port(payload.get("src_port")),
         dst_port=_coerce_port(payload.get("dst_port")),
         raw=payload,
+        source=EventSource.SSH_POLL,
+    )
+
+
+def build_foreign_event(honeypot: Honeypot, line: dict[str, Any]) -> HoneypotEvent:
+    """`build_event` for one line of a Cowrie or Dionaea log."""
+    parsed = foreign_events.parse(honeypot.mode, line)
+    return HoneypotEvent(
+        honeypot_id=honeypot.id,
+        event_type=parsed.event_type[:_EVENT_TYPE_MAX_LENGTH],
+        occurred_at=parsed.occurred_at,
+        src_ip=parsed.src_ip,
+        src_port=_coerce_port(parsed.src_port),
+        dst_port=_coerce_port(parsed.dst_port),
+        raw=line,
         source=EventSource.SSH_POLL,
     )

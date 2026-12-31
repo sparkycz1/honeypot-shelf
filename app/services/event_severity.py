@@ -13,6 +13,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 
+from app.services import foreign_events
 from app.services.geoip_display import is_internal_address
 
 INTERNAL = "internal"
@@ -22,7 +23,7 @@ SEVERITIES = (INTERNAL, LOGIN, SCAN)
 
 # OpenCanary ids where the visitor did something with the service, beyond
 # connecting to it (`app.services.opencanary_logtypes`).
-LOGIN_TYPES = frozenset(
+LOGIN_TYPES = foreign_events.LOGIN_TYPES | frozenset(
     {
         "2000",  # FTP login
         "3001",  # HTTP login form
@@ -44,7 +45,7 @@ LOGIN_TYPES = frozenset(
 
 # Reported from a single packet, with no connection behind it: the sender
 # address can be forged (`app.services.blocklist` leaves these out).
-SPOOFABLE_TYPES = frozenset(
+SPOOFABLE_TYPES = foreign_events.SPOOFABLE_TYPES | frozenset(
     {
         "5001",  # port scans
         "5002",

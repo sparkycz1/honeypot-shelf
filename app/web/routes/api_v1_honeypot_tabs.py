@@ -8,7 +8,8 @@ The OpenCanary settings use the dotted `opencanary.conf` keys the module
 editor manages (`ftp.enabled`, `ftp.port`, `ssh.version`, ...); `GET
 .../config` lists every one of them with its current value. A save is a
 partial update: only the keys sent change, every other key in the file is
-kept exactly as it was, then OpenCanary restarts."""
+kept exactly as it was, then OpenCanary restarts. A Cowrie or Dionaea
+honeypot is read-only: everything under `/config` answers 409."""
 
 from __future__ import annotations
 
@@ -43,7 +44,10 @@ from app.ssh.opencanary_config import (
 )
 from app.tasks import jobs as tasks
 from app.web.routes.api_v1 import _get_honeypot_or_404, _get_writable_honeypot_or_404
-from app.web.routes.honeypots_common import _build_monitoring_context
+from app.web.routes.honeypots_common import (
+    _build_monitoring_context,
+    _get_configurable_honeypot_or_404,
+)
 from app.web.routes.honeypots_config import (
     JOB_FAILED_MESSAGE,
     _load_opencanary_config,
@@ -229,7 +233,7 @@ async def honeypot_config_api(
     """The Config tab, read fresh over SSH: the read-only root state
     (`enabled`/`disabled`, null when unsupported or unreadable) and every
     OpenCanary setting the module editor manages, with its type."""
-    honeypot = await _get_writable_honeypot_or_404(honeypot_id, db, user)
+    honeypot = await _get_configurable_honeypot_or_404(honeypot_id, db, user)
     if not honeypot.host_key_fingerprint:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=_NO_FINGERPRINT)
     app_settings = await get_or_create_app_settings(db)
@@ -276,7 +280,7 @@ async def save_honeypot_opencanary_api(
     could not run with (two services on one port, a decoy on the port the
     honeypot is managed over) are refused with 422. The
     honeypot's module tags follow the enabled modules, like on the web."""
-    honeypot = await _get_writable_honeypot_or_404(honeypot_id, db, user)
+    honeypot = await _get_configurable_honeypot_or_404(honeypot_id, db, user)
     if not honeypot.host_key_fingerprint:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=_NO_FINGERPRINT)
     changes = _validated(payload.settings)
@@ -352,7 +356,7 @@ async def set_honeypot_readonly_api(
 ) -> dict[str, Any]:
     """Turns the read-only root filesystem on or off — from the next boot
     on, so reboot the honeypot afterwards."""
-    honeypot = await _get_writable_honeypot_or_404(honeypot_id, db, user)
+    honeypot = await _get_configurable_honeypot_or_404(honeypot_id, db, user)
     if not honeypot.host_key_fingerprint:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=_NO_FINGERPRINT)
     if not honeypot.supports_readonly_root:
@@ -416,7 +420,7 @@ async def honeypot_mac_api(
 ) -> dict[str, Any]:
     """The address the honeypot uses now, and the one set for its next boot
     (null when it keeps its hardware address), with their manufacturers."""
-    honeypot = await _get_writable_honeypot_or_404(honeypot_id, db, user)
+    honeypot = await _get_configurable_honeypot_or_404(honeypot_id, db, user)
     state, error = await _mac_task(honeypot, await get_or_create_app_settings(db))
     if state is None:
         raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=error)
@@ -464,7 +468,7 @@ async def set_honeypot_mac_api(
 ) -> dict[str, Any]:
     """Sets the address the honeypot uses from its next boot on — e.g. one
     of a printer maker, so the decoy looks like a printer on the network."""
-    honeypot = await _get_writable_honeypot_or_404(honeypot_id, db, user)
+    honeypot = await _get_configurable_honeypot_or_404(honeypot_id, db, user)
     try:
         mac = normalize_mac(payload.mac_address)
     except InvalidMacAddressError as exc:
@@ -492,7 +496,7 @@ async def reset_honeypot_mac_api(
     user: User = Depends(get_api_token_user),
 ) -> dict[str, Any]:
     """Back to the hardware address after the next boot."""
-    honeypot = await _get_writable_honeypot_or_404(honeypot_id, db, user)
+    honeypot = await _get_configurable_honeypot_or_404(honeypot_id, db, user)
     return await _audited_mac_change(
         request,
         db,

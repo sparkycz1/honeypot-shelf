@@ -24,6 +24,7 @@ import re
 from typing import Any, TypedDict
 
 from app.db.models.honeypot import Honeypot
+from app.services.honeypot_modes import is_configurable, mode_info
 from app.ssh.client import open_connection
 
 _SECTION_MARKERS = (
@@ -99,6 +100,20 @@ MONITORING_COMMAND = (
     "systemctl is-active opencanary 2>/dev/null || true; "
     "fi"
 )
+
+
+def build_monitoring_command(honeypot: Honeypot) -> str:
+    """`MONITORING_COMMAND` asking about this honeypot's own service. Cowrie
+    and Dionaea often run without a systemd unit (in Docker, from a script):
+    then nothing is said, which reads as "couldn't tell", not as down."""
+    if is_configurable(honeypot):
+        return MONITORING_COMMAND
+    unit = mode_info(honeypot).unit
+    return MONITORING_COMMAND.replace(
+        "systemctl is-active opencanary ",
+        f'[ "$(systemctl show -p LoadState --value {unit} 2>/dev/null)" = loaded ] && '
+        f"systemctl is-active {unit} ",
+    )
 
 
 class MonitoringSample(TypedDict):
@@ -238,7 +253,9 @@ async def gather_monitoring_sample(
     — the same `ssh_connect_timeout` every other SSH round trip in this
     app uses is already well above 1 second."""
     async with await open_connection(honeypot, secret, timeout_seconds) as conn:
-        result = await conn.run(MONITORING_COMMAND, check=False, timeout=timeout_seconds)
+        result = await conn.run(
+            build_monitoring_command(honeypot), check=False, timeout=timeout_seconds
+        )
 
     stdout = result.stdout or ""
     raw = stdout if isinstance(stdout, str) else stdout.decode()

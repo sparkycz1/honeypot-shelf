@@ -8,7 +8,8 @@ from __future__ import annotations
 
 from pydantic import BaseModel, Field, field_validator
 
-from app.db.models.honeypot import AuthMethod
+from app.db.models.honeypot import AuthMethod, HoneypotMode
+from app.schemas.honeypot import check_log_path
 from app.services.honeypot_tags import normalize_tag_names
 
 
@@ -30,6 +31,14 @@ class HoneypotExport(BaseModel):
     runbook: str | None = None
     tags: list[str] = Field(default_factory=list)
     is_active: bool = True
+    # Not in exports from before 1.4.0: those are all OpenCanary.
+    mode: HoneypotMode = HoneypotMode.OPENCANARY
+    log_path: str | None = Field(default=None, max_length=255)
+
+    @field_validator("log_path")
+    @classmethod
+    def _validate_log_path(cls, value: str | None) -> str | None:
+        return check_log_path(value)
 
     @field_validator("tags")
     @classmethod

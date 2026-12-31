@@ -7,6 +7,7 @@
 
 {% from "partials/acknowledgement.html" import ack_badge with context %}
 {% from "partials/_status_mark.html" import mark, worst %}
+{% from "partials/_honeypot_mode.html" import mode_badge %}
 {# A honeypot that is fine gets a full cell and a quiet word; a badge
    always means something to look at (`app.services.attention`). Updates have a column
    of their own. #}
@@ -14,7 +15,7 @@
   {% set problems = problems_of(honeypot, writable=false) %}
   {{ mark(worst(problems)) }}
   {% for problem in problems %}
-    <span class="badge badge-{{ problem.severity }}">{{ t(request, "attention.short." ~ problem.key) }}</span>
+    <span class="badge badge-{{ problem.severity }}">{{ t(request, "attention.short." ~ problem.key, name=mode_info(honeypot).name) }}</span>
   {% else %}
     <span class="status-ok">{{ t(request, "attention.ok") }}</span>
   {% endfor %}
@@ -202,6 +203,7 @@
                      aria-label="{{ t(request, 'honeypots.list.select_aria', name=honeypot.name) }}">
               {{ render_os_badge(honeypot.os_id, size=18) }}
               <a href="/honeypots/{{ honeypot.id }}" class="honeypot-compact-name">{{ honeypot.name }}</a>
+              {{ mode_badge(request, honeypot) }}
               {{ status_badge(request, honeypot) }}
               {{ tag_chips(honeypot) }}
             </li>
@@ -216,6 +218,7 @@
                        aria-label="{{ t(request, 'honeypots.list.select_aria', name=honeypot.name) }}">
                 {{ render_os_badge(honeypot.os_id, size=32) }}
                 <a href="/honeypots/{{ honeypot.id }}" class="honeypot-card-name">{{ honeypot.name }}</a>
+                {{ mode_badge(request, honeypot) }}
               </div>
               <dl class="honeypot-card-details">
                 <dt>{{ t(request, 'honeypots.table.ip') }}</dt><dd>{{ honeypot.ip_address }}</dd>
@@ -268,7 +271,7 @@
                 <td><input type="checkbox" name="honeypot_ids" value="{{ honeypot.id }}"
                            aria-label="{{ t(request, 'honeypots.list.select_aria', name=honeypot.name) }}"></td>
                 <td>
-                  <span class="name-with-icon">{{ render_os_badge(honeypot.os_id) }} <a href="/honeypots/{{ honeypot.id }}">{{ honeypot.name }}</a></span>
+                  <span class="name-with-icon">{{ render_os_badge(honeypot.os_id) }} <a href="/honeypots/{{ honeypot.id }}">{{ honeypot.name }}</a> {{ mode_badge(request, honeypot) }}</span>
                 </td>
                 <td class="col-optional">
                   {% if honeypot.tags %}

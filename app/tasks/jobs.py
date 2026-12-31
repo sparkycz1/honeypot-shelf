@@ -93,7 +93,8 @@ from app.services.geoip import get_reader as get_geoip_reader
 from app.services.geoip import lookup as geoip_lookup
 from app.services.geoip import refresh_geoip_database as run_geoip_download
 from app.services.honeypot_event_syslog import forward_honeypot_event_to_syslog
-from app.services.honeypot_events import build_event
+from app.services.honeypot_events import build_event, build_foreign_event
+from app.services.honeypot_modes import READ_ONLY_MESSAGE, is_configurable
 from app.services.honeypot_status import as_aware_utc, offline_cutoff
 from app.services.honeypot_tags import sync_module_tags
 from app.services.live_updates import (
@@ -123,6 +124,7 @@ from app.ssh.exceptions import HostKeyMismatchError, SSHConnectionError
 from app.ssh.exec import run_command
 from app.ssh.facts import check_reboot_required, gather_facts
 from app.ssh.identity import get_or_create_identity
+from app.ssh.json_log import poll_json_log
 from app.ssh.logs import (
     LogAccessError,
     filter_own_sessions,
@@ -517,6 +519,8 @@ async def _set_honeypot_readonly(honeypot_id: str, *, enable: bool) -> dict[str,
         honeypot = await session.get(Honeypot, uuid.UUID(honeypot_id))
         if honeypot is None:
             return {"ok": False, "error": "Honeypot not found."}
+        if not is_configurable(honeypot):
+            return {"ok": False, "error": READ_ONLY_MESSAGE}
         if not honeypot.host_key_fingerprint:
             return {"ok": False, "error": "No pinned host key fingerprint yet."}
 
@@ -551,6 +555,8 @@ async def _honeypot_mac_address(
         honeypot = await session.get(Honeypot, uuid.UUID(honeypot_id))
         if honeypot is None:
             return {"ok": False, "error": "Honeypot not found."}
+        if not is_configurable(honeypot):
+            return {"ok": False, "error": READ_ONLY_MESSAGE}
         if not honeypot.host_key_fingerprint:
             return {"ok": False, "error": "No pinned host key fingerprint yet."}
 
@@ -635,6 +641,8 @@ async def _read_honeypot_opencanary_config(honeypot_id: str) -> dict[str, Any]:
         honeypot = await session.get(Honeypot, uuid.UUID(honeypot_id))
         if honeypot is None:
             return {"ok": False, "error": "Honeypot not found."}
+        if not is_configurable(honeypot):
+            return {"ok": False, "error": READ_ONLY_MESSAGE}
         if not honeypot.host_key_fingerprint:
             return {"ok": False, "error": "No pinned host key fingerprint yet."}
 
@@ -694,6 +702,8 @@ async def _write_honeypot_opencanary_config(
         honeypot = await session.get(Honeypot, uuid.UUID(honeypot_id))
         if honeypot is None:
             return {"ok": False, "error": "Honeypot not found."}
+        if not is_configurable(honeypot):
+            return {"ok": False, "error": READ_ONLY_MESSAGE}
         if not honeypot.host_key_fingerprint:
             return {"ok": False, "error": "No pinned host key fingerprint yet."}
 
@@ -1521,7 +1531,8 @@ async def _refresh_honeypot_facts(honeypot_id: str) -> dict[str, Any]:
             honeypot.is_physical = hardware["is_physical"]
         log_path_changed = False
         if (
-            facts["opencanary_log_path"] is not None
+            is_configurable(honeypot)
+            and facts["opencanary_log_path"] is not None
             and facts["opencanary_log_path"] != honeypot.opencanary_log_path
         ):
             # A byte offset from the *previous* path means nothing against
@@ -1779,7 +1790,7 @@ async def _apply_default_watched_files(
         except (SSHConnectionError, TimeoutError, ValueError) as exc:
             logger.warning("watched files: home lookup failed for %s: %s", honeypot.name, exc)
     await watched_files.set_paths(
-        session, honeypot, watched_files.default_paths(home), by_person=False
+        session, honeypot, watched_files.default_paths(honeypot, home), by_person=False
     )
     return await watched_files.list_files(session, honeypot.id)
 
@@ -2233,6 +2244,68 @@ async def _locate_sources(session: AsyncSession, rows: list[HoneypotEvent]) -> N
             row.src_asn, row.src_as_name = provider.asn, provider.name
 
 
+async def _read_new_events(
+    honeypot: Honeypot, secret: str | None, app_settings: AppSettings
+) -> tuple[list[HoneypotEvent], bool, bool]:
+    """`(events, read, more)`: what is new in the honeypot's log, whether
+    the log was read at all, and whether another part of it is waiting.
+    Moves the honeypot's place in the log."""
+    if is_configurable(honeypot):
+        result = await poll_log(
+            honeypot,
+            secret,
+            app_settings.ssh_connect_timeout,
+            path=honeypot.opencanary_log_path,
+        )
+        if result.new_offset >= 0:
+            honeypot.opencanary_log_offset = result.new_offset
+        # Skip OpenCanary's own internal/operational log lines ("General
+        # message", "Debug message", a crash-loop's repeated startup
+        # banner, ...) — never a real alert, and storing them flooded the
+        # Activity tab/Dashboard with noise unrelated to actual attacker
+        # activity (found live: a crash-looping opencanaryd logged its own
+        # startup sequence every few seconds). See
+        # app.services.opencanary_logtypes.is_internal_logtype.
+        events = [
+            build_event(honeypot, payload)
+            for payload in result.events
+            if not is_internal_logtype(payload.get("logtype"))
+        ]
+        return events, result.new_offset >= 0, False
+
+    part = await poll_json_log(honeypot, secret, app_settings.ssh_connect_timeout)
+    honeypot.log_unreadable = not part.readable
+    if part.offset is None:
+        return [], False, False
+    honeypot.opencanary_log_offset, honeypot.log_inode = part.offset, part.inode
+    # A log found on a honeypot just added can reach years back; what is
+    # past the retention would only be deleted again tonight.
+    oldest = datetime.now(UTC) - timedelta(days=effective_event_retention_days(app_settings))
+    events = [build_foreign_event(honeypot, line) for line in part.events]
+    return [event for event in events if event.occurred_at >= oldest], True, part.more
+
+
+async def _log_place(session: AsyncSession, honeypot_id: uuid.UUID) -> tuple[Any, ...]:
+    """Which log is read and how far, as stored now; locks the honeypot
+    until the commit."""
+    with session.no_autoflush:
+        result = await session.execute(
+            select(
+                Honeypot.opencanary_log_path, Honeypot.opencanary_log_offset, Honeypot.log_inode
+            )
+            .where(Honeypot.id == honeypot_id)
+            .with_for_update()
+        )
+    row = result.one_or_none()
+    return tuple(row) if row is not None else ()
+
+
+def _is_history(honeypot: Honeypot, event: HoneypotEvent) -> bool:
+    """From before a Cowrie or Dionaea honeypot was added: stored, but no
+    news to anybody."""
+    return not is_configurable(honeypot) and event.occurred_at < as_aware_utc(honeypot.created_at)
+
+
 async def _poll_honeypot_canary_log(honeypot_id: str) -> dict[str, Any]:
     """Connect to one honeypot, read whatever's new in its OpenCanary log
     since the last poll, and store each new line as a `HoneypotEvent`
@@ -2252,13 +2325,13 @@ async def _poll_honeypot_canary_log(honeypot_id: str) -> dict[str, Any]:
         secret = await resolve_honeypot_credential(honeypot, session)
         app_settings = await get_or_create_app_settings(session)
 
+        place = (
+            honeypot.opencanary_log_path,
+            honeypot.opencanary_log_offset,
+            honeypot.log_inode,
+        )
         try:
-            result = await poll_log(
-                honeypot,
-                secret,
-                app_settings.ssh_connect_timeout,
-                path=honeypot.opencanary_log_path,
-            )
+            new_rows, was_read, more = await _read_new_events(honeypot, secret, app_settings)
         except SSHConnectionError as exc:
             logger.warning("poll_honeypot_canary_log failed for %s: %s", honeypot.name, exc)
             if _note_host_key_change(honeypot, exc):
@@ -2267,6 +2340,12 @@ async def _poll_honeypot_canary_log(honeypot_id: str) -> dict[str, Any]:
                 await publish_fleet_event(KIND_STATUS)
             return {"ok": False, "error": str(exc)}
 
+        # Another poll (the sweep and "Refresh now" at once) stored this part
+        # meanwhile, or somebody changed the path: storing it as well would
+        # count every event twice.
+        if await _log_place(session, honeypot.id) != place:
+            return {"ok": True, "new_events": 0}
+
         # Connected with the pinned key — whatever answered differently
         # before (if anything did) is gone.
         honeypot.host_key_changed_fingerprint = None
@@ -2274,33 +2353,29 @@ async def _poll_honeypot_canary_log(honeypot_id: str) -> dict[str, Any]:
 
         now = datetime.now(UTC)
         honeypot.opencanary_log_polled_at = now
-        # Skip OpenCanary's own internal/operational log lines ("General
-        # message", "Debug message", a crash-loop's repeated startup
-        # banner, ...) — never a real alert, and storing them flooded the
-        # Activity tab/Dashboard with noise unrelated to actual attacker
-        # activity (found live: a crash-looping opencanaryd logged its own
-        # startup sequence every few seconds). See
-        # app.services.opencanary_logtypes.is_internal_logtype.
-        alert_events = [
-            payload
-            for payload in result.events
-            if not is_internal_logtype(payload.get("logtype"))
-        ]
-        new_rows = [build_event(honeypot, payload) for payload in alert_events]
+        if honeypot.log_unreadable:
+            await session.commit()
+            await publish_honeypot_event(honeypot_id, KIND_ACTIVITY)
+            return {
+                "ok": False,
+                "error": f'The log "{honeypot.opencanary_log_path}" was not found, or the '
+                f'account "{honeypot.username}" may not read it.',
+            }
         # Sources on the ignore list are stored but stay quiet — no
         # notification, no syslog forward, no part in any count.
         await session.refresh(honeypot, attribute_names=["companies"])
         ignored_networks = await ignored_sources.networks_for(session, honeypot)
         for row in new_rows:
             row.ignored = ignored_sources.matches(row.src_ip, ignored_networks)
-        loud_rows = [row for row in new_rows if not row.ignored]
+        loud_rows = [
+            row for row in new_rows if not row.ignored and not _is_history(honeypot, row)
+        ]
         await _locate_sources(session, new_rows)
         session.add_all(new_rows)
-        if result.new_offset >= 0:
-            honeypot.opencanary_log_offset = result.new_offset
+        if was_read:
             # A successful poll — the log file was reached and read,
             # whether or not it held any new *alert* lines this time — is
-            # itself proof OpenCanary is up. Gating this on alert_events
+            # itself proof the honeypot is up. Gating this on new events
             # instead (the original shape) meant a
             # quiet, healthy honeypot with no attacker traffic could sit
             # marked "offline" on the Dashboard indefinitely once internal
@@ -2347,7 +2422,9 @@ async def _poll_honeypot_canary_log(honeypot_id: str) -> dict[str, Any]:
                         db=session,
                     )
 
-        return {"ok": True, "new_events": len(alert_events)}
+        if more:
+            poll_honeypot_canary_log.delay(honeypot_id)
+        return {"ok": True, "new_events": len(new_rows)}
 
 
 @celery_app.task(

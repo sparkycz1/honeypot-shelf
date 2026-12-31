@@ -185,7 +185,7 @@ async def test_settings_page_and_api_show_timescaledb(
     monkeypatch.setattr(timescale, "describe", fake_describe)
     page = await client.get("/settings?tab=checks")
     assert "TimescaleDB 2.31.0" in page.text
-    assert "OpenCanary events after 30 days" in page.text
+    assert "events after 30 days" in page.text
 
     user = await login_as(client, username="api-admin", is_superadmin=True, api_access_enabled=True)
     async with db_session_factory() as db:

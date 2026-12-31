@@ -74,13 +74,19 @@ def test_paths_must_be_plain_absolute_files() -> None:
 
 
 def test_defaults_include_the_login_accounts_keys_only_when_its_home_is_plain() -> None:
-    assert watched_files.default_paths("/home/honeypotshelf")[-1] == (
+    assert watched_files.default_paths(Honeypot(), "/home/honeypotshelf")[-1] == (
         "/home/honeypotshelf/.ssh/authorized_keys"
     )
-    assert watched_files.default_paths(None) == list(watched_files.DEFAULT_PATHS)
+    assert watched_files.default_paths(Honeypot(), None) == list(watched_files.DEFAULT_PATHS)
     # root's own is already in the list; a strange home is not trusted.
-    assert watched_files.default_paths("/root") == list(watched_files.DEFAULT_PATHS)
-    assert watched_files.default_paths("/home/x;reboot") == list(watched_files.DEFAULT_PATHS)
+    assert watched_files.default_paths(Honeypot(), "/root") == list(watched_files.DEFAULT_PATHS)
+    assert watched_files.default_paths(Honeypot(), "/home/x;reboot") == list(
+        watched_files.DEFAULT_PATHS
+    )
+    # Nothing of OpenCanary's on a honeypot that is something else.
+    assert watched_files.default_paths(Honeypot(mode="cowrie"), None) == [
+        path for path in watched_files.DEFAULT_PATHS if "opencanary" not in path
+    ]
 
 
 def test_output_is_read_per_file_and_the_command_runs_as_root() -> None:

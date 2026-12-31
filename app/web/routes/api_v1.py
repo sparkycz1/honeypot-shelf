@@ -108,6 +108,7 @@ from app.services.honeypot_actions import (
     trigger_updates,
 )
 from app.services.honeypot_config import export_honeypot_config, import_honeypot_config
+from app.services.honeypot_modes import log_path_for, move_log
 from app.services.honeypot_notes import EmptyNoteError, add_note, delete_note
 from app.services.honeypot_tags import (
     add_tags_to_honeypots,
@@ -186,6 +187,11 @@ def _honeypot_to_dict(user: User, honeypot: Honeypot) -> dict[str, object]:
         "runbook": honeypot.runbook,
         "tags": [tag.name for tag in honeypot.tags],
         "is_active": honeypot.is_active,
+        # `opencanary`, `cowrie` or `dionaea`; the last two are read-only.
+        "mode": honeypot.mode,
+        "log_path": honeypot.opencanary_log_path,
+        # Cowrie and Dionaea: the last poll could not read that log.
+        "log_unreadable": honeypot.log_unreadable,
         "is_reachable": honeypot.is_reachable,
         "acknowledgement": acknowledgements.as_dict(honeypot),
         "last_ping_at": _isoformat(honeypot.last_ping_at),
@@ -738,6 +744,8 @@ async def create_honeypot_api(
         companies=companies,
         description=payload.description,
         runbook=payload.runbook,
+        mode=payload.mode.value,
+        opencanary_log_path=log_path_for(payload.mode, payload.log_path),
     )
     db.add(honeypot)
     await db.commit()
@@ -791,6 +799,7 @@ async def update_honeypot_api(
     honeypot.description = payload.description
     honeypot.runbook = payload.runbook
     honeypot.is_active = payload.is_active
+    move_log(honeypot, payload.log_path)
     await set_honeypot_tags(db, honeypot, payload.tags)
 
     if payload.auth_method == AuthMethod.PASSWORD:
