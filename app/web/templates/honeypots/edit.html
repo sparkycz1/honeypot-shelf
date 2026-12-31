@@ -75,6 +75,20 @@ visudo -cf /etc/sudoers.d/{{ honeypot.username }}</code></pre>
     <label for="name">{{ t(request, 'honeypots.edit.name') }}</label>
     <input type="text" id="name" name="name" required maxlength="255" value="{{ honeypot.name }}">
 
+    <label for="mode">{{ t(request, 'honeypots.mode.label') }}</label>
+    <input type="text" id="mode" disabled
+           value="{{ mode_info(honeypot).name }}{% if not is_configurable(honeypot) %} ({{ t(request, 'honeypots.mode.read_only') }}){% endif %}">
+    <p class="hint">{{ t(request, 'honeypots.mode.fixed_hint') }}</p>
+
+    <label for="log_path">{{ t(request, 'honeypots.log_path.label') }}</label>
+    <input type="text" id="log_path" name="log_path" required maxlength="255" spellcheck="false"
+           value="{{ honeypot.opencanary_log_path }}">
+    <p class="hint">
+      {% if is_configurable(honeypot) %}{{ t(request, 'honeypots.log_path.opencanary_hint') }}
+      {% else %}{{ t(request, 'honeypots.log_path.access_hint') }}{% if honeypot.mode == 'dionaea' %} {{ t(request, 'honeypots.log_path.dionaea_hint') }}{% endif %}{% endif %}
+      {{ t(request, 'honeypots.log_path.change_hint') }}
+    </p>
+
     <label for="ip_address">{{ t(request, 'honeypots.edit.ip_address') }}</label>
     <input type="text" id="ip_address" name="ip_address" required maxlength="255"
            value="{{ honeypot.ip_address }}">

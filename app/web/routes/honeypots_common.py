@@ -29,6 +29,7 @@ from app.db.models.user import User
 from app.services import (
     monitoring_history,
 )
+from app.services.honeypot_modes import READ_ONLY_MESSAGE, is_configurable
 from app.services.honeypot_status import as_aware_utc
 from app.services.monitoring_history import TimeWindow
 from app.web.templating import t
@@ -87,7 +88,8 @@ def _honeypot_tabs(request: Request, honeypot: Honeypot, user: User) -> list[tup
         # being available to a read-only account — see the "Logs" route's
         # own docstring for why.
         tabs.append(("logs", t(request, "honeypots.tabs.logs"), f"{base}/logs"))
-        tabs.append(("config", t(request, "honeypots.tabs.config"), f"{base}/config"))
+        if is_configurable(honeypot):
+            tabs.append(("config", t(request, "honeypots.tabs.config"), f"{base}/config"))
         # No separate "Power" tab any more — reboot/shut down live directly
         # on Overview now (see `honeypot_detail`'s own template), the same
         # one-page placement this honeypot's other one-off actions (test
@@ -126,6 +128,17 @@ async def _get_writable_honeypot_or_404(
     honeypot = await _get_honeypot_or_404(honeypot_id, db, user)
     if not can_write_honeypot(user, honeypot):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Read-only access.")
+    return honeypot
+
+
+async def _get_configurable_honeypot_or_404(
+    honeypot_id: uuid.UUID, db: AsyncSession, user: User
+) -> Honeypot:
+    """`_get_writable_honeypot_or_404`, then 409 for a Cowrie or Dionaea
+    honeypot: this app never configures those."""
+    honeypot = await _get_writable_honeypot_or_404(honeypot_id, db, user)
+    if not is_configurable(honeypot):
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=READ_ONLY_MESSAGE)
     return honeypot
 
 

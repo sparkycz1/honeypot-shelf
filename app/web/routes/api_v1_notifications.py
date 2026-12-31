@@ -225,7 +225,7 @@ async def _validated(
 async def list_alert_types_api(
     user: User = Depends(get_api_token_user),
 ) -> list[dict[str, str]]:
-    """The OpenCanary alert types a rule's `alert_event_types` can name."""
+    """The event types a rule's `alert_event_types` can name."""
     return [{"value": value, "label": logtype_label(value)} for value in alert_logtypes()]
 
 

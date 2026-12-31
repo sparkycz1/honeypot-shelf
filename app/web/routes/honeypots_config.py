@@ -48,7 +48,7 @@ from app.ssh.opencanary_config import (
 from app.ssh.opencanary_skins import skin_choices
 from app.tasks import jobs as tasks
 from app.web.routes.honeypots_common import (
-    _get_writable_honeypot_or_404,
+    _get_configurable_honeypot_or_404,
     _honeypot_tabs,
     honeypots_router,
     need_terminal,
@@ -190,7 +190,7 @@ async def honeypot_config_tab(
 
     `template` fills the module editor in with an OpenCanary template,
     nothing written yet: services can be added and changed first."""
-    honeypot = await _get_writable_honeypot_or_404(honeypot_id, db, current_user)
+    honeypot = await _get_configurable_honeypot_or_404(honeypot_id, db, current_user)
     app_settings = await get_or_create_app_settings(db)
 
     readonly_state: str | None = None
@@ -240,7 +240,7 @@ async def save_honeypot_opencanary_config_endpoint(
     untouched), writes it back, and restarts whatever needs restarting.
     Never a partial save: reading and writing both happen in this one
     request, no separate "stage changes then apply" step."""
-    honeypot = await _get_writable_honeypot_or_404(honeypot_id, db, current_user)
+    honeypot = await _get_configurable_honeypot_or_404(honeypot_id, db, current_user)
     app_settings = await get_or_create_app_settings(db)
 
     error: str | None = None
@@ -353,7 +353,7 @@ async def set_honeypot_readonly_endpoint(
     `enable` is the literal string "true"/"false" from the two buttons on
     the Config tab, not a checkbox (there's nothing to check — each button
     is its own explicit, unambiguous action)."""
-    honeypot = await _get_writable_honeypot_or_404(honeypot_id, db, current_user)
+    honeypot = await _get_configurable_honeypot_or_404(honeypot_id, db, current_user)
     app_settings = await get_or_create_app_settings(db)
     enable_bool = enable == "true"
 
@@ -416,7 +416,7 @@ async def set_honeypot_readonly_endpoint(
 # Its own self-loading panel on the Config tab (see
 # partials/honeypot_mac_panel.html): every request here is one SSH round
 # trip through `tasks.honeypot_mac_address`, and all three answer with the
-# panel as it is afterwards. `_get_writable_honeypot_or_404`, not just
+# panel as it is afterwards. `_get_configurable_honeypot_or_404`, not just
 # `need_terminal`: an account that writes one company and only reads
 # another must not change a honeypot of the second.
 
@@ -486,7 +486,7 @@ async def honeypot_mac_panel(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ) -> Response:
-    honeypot = await _get_writable_honeypot_or_404(honeypot_id, db, current_user)
+    honeypot = await _get_configurable_honeypot_or_404(honeypot_id, db, current_user)
     app_settings = await get_or_create_app_settings(db)
     state, error = await _mac_task(honeypot, app_settings)
     return await _render_mac_panel(request, db, honeypot, state=state, error=error)
@@ -503,7 +503,7 @@ async def set_honeypot_mac_address(
 ) -> Response:
     """Writes the address the honeypot will use from its next boot on.
     Nothing changes on the wire until then — see `app.ssh.mac_address`."""
-    honeypot = await _get_writable_honeypot_or_404(honeypot_id, db, current_user)
+    honeypot = await _get_configurable_honeypot_or_404(honeypot_id, db, current_user)
     app_settings = await get_or_create_app_settings(db)
     vendor = mac_vendor.strip()[:255] or None
 
@@ -560,7 +560,7 @@ async def reset_honeypot_mac_address(
     current_user: User = Depends(get_current_user),
 ) -> Response:
     """Removes the unit: the hardware address is back after the next boot."""
-    honeypot = await _get_writable_honeypot_or_404(honeypot_id, db, current_user)
+    honeypot = await _get_configurable_honeypot_or_404(honeypot_id, db, current_user)
     app_settings = await get_or_create_app_settings(db)
     state, error = await _mac_task(honeypot, app_settings, reset=True)
     await log_event(

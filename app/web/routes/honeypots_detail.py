@@ -43,6 +43,7 @@ from app.services import (
     honeypot_timeline,
     maintenance_windows,
 )
+from app.services.honeypot_modes import move_log
 from app.services.honeypot_notes import EmptyNoteError, add_note, delete_note
 from app.services.honeypot_tags import (
     parse_tag_names_from_text,
@@ -580,6 +581,7 @@ async def update_honeypot(
     monitoring_interval_seconds: str = Form(""),
     monitoring_history_retention_days: str = Form(""),
     opencanary_log_poll_interval_seconds: str = Form(""),
+    log_path: str = Form(""),
     tags: str = Form(""),
     current_user: User = Depends(get_current_user),
 ) -> Response:
@@ -635,6 +637,9 @@ async def update_honeypot(
                 if opencanary_log_poll_interval_seconds.strip()
                 else None
             ),
+            # Only a changed one is checked: opencanary.conf may hold a path
+            # this form would not accept.
+            log_path=log_path if log_path.strip() != honeypot.opencanary_log_path else None,
         )
     except ValueError as exc:
         await log_event(
@@ -698,6 +703,7 @@ async def update_honeypot(
     honeypot.monitoring_interval_seconds = payload.monitoring_interval_seconds
     honeypot.monitoring_history_retention_days = payload.monitoring_history_retention_days
     honeypot.opencanary_log_poll_interval_seconds = payload.opencanary_log_poll_interval_seconds
+    move_log(honeypot, payload.log_path)
 
     if payload.auth_method == AuthMethod.PASSWORD:
         if payload.secret:

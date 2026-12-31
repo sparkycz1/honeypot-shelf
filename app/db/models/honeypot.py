@@ -64,6 +64,16 @@ class AuthMethod(enum.StrEnum):
     PASSWORD = "password"
 
 
+class HoneypotMode(enum.StrEnum):
+    """Which honeypot software runs on it. Chosen when it is added and not
+    changed later. Everything but OpenCanary is read-only, see
+    `app.services.honeypot_modes`."""
+
+    OPENCANARY = "opencanary"
+    COWRIE = "cowrie"
+    DIONAEA = "dionaea"
+
+
 class Honeypot(Base):
     __tablename__ = "honeypots"
 
@@ -80,6 +90,14 @@ class Honeypot(Base):
     # runbook (<firma>-honey<n>). Indexed: the list orders/searches by this.
     name: Mapped[str] = mapped_column(String(255), nullable=False, index=True)
     location: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    # A `HoneypotMode` value. The `opencanary_log_*` columns below belong to
+    # the log of whichever honeypot this is; they are older than this one.
+    mode: Mapped[str] = mapped_column(
+        String(20),
+        nullable=False,
+        default=HoneypotMode.OPENCANARY.value,
+        server_default=HoneypotMode.OPENCANARY.value,
+    )
 
     # --- SSH management plane (see app.ssh.*, same shape as debcontrol's
     # Machine) ---
@@ -264,6 +282,13 @@ class Honeypot(Base):
         BigInteger, nullable=False, server_default="0"
     )
     opencanary_log_polled_at: Mapped[datetime | None] = mapped_column(nullable=True)
+    # The inode of the file the offset belongs to, and whether the last poll
+    # could not read the log. Cowrie and Dionaea only (`app.ssh.json_log`).
+    # Text: an inode is unsigned and may not fit a BIGINT.
+    log_inode: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    log_unreadable: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="false"
+    )
     # Where OpenCanary's own file logger writes on *this* honeypot — set
     # once, at Initialize, from the detected platform
     # (app.ssh.platform_detect): a tmpfs ramdisk

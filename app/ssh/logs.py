@@ -66,6 +66,16 @@ def is_path_allowed(path: str, allowed_prefixes: list[str]) -> bool:
     return any(path == prefix or path.startswith(f"{prefix}/") for prefix in allowed_prefixes)
 
 
+def _may_read(path: str, own_log: str) -> bool:
+    """`LOG_FILE_ALLOWED_PATHS`, and the honeypot's own log wherever it is:
+    Cowrie and Dionaea keep theirs outside `/var/log`. Whoever may set that
+    path also has the Terminal, with the same account and no more rights."""
+    allowed = get_settings().log_file_allowed_path_list
+    return is_path_allowed(path, allowed) or (
+        path == own_log and is_path_allowed(path, [own_log])
+    )
+
+
 def _clamp_lines(lines: int) -> int:
     return max(1, min(lines, MAX_LINE_LIMIT))
 
@@ -405,9 +415,8 @@ async def view_file(
     """Connect to a honeypot and return the last N (optionally
     search-matching) lines of one allowed file. Requires a pinned host key.
     Raises `LogAccessError` — never reaching the honeypot at all — if `path`
-    isn't inside `LOG_FILE_ALLOWED_PATHS`."""
-    settings = get_settings()
-    if not is_path_allowed(path, settings.log_file_allowed_path_list):
+    isn't inside `LOG_FILE_ALLOWED_PATHS` or the honeypot's own log."""
+    if not _may_read(path, honeypot.opencanary_log_path):
         raise LogAccessError(f'"{path}" is outside the allowed log paths.')
 
     command = build_file_command(path=path, lines=lines, search=search)
@@ -451,13 +460,14 @@ def build_follow_command(
     search: str,
     priority: str = "",
     unit: str = "",
+    own_log: str = "",
 ) -> str:
     """The streaming (`-f`) variant of each Logs source, for the live-follow
     WebSocket (`app/web/routes/logs_ws.py`): `journalctl -f`, or `tail -F`
     on an allowed file (follows rotation). A search term filters a file
     with `grep --line-buffered` so matches stream immediately rather than
     waiting for a pipe buffer to fill. Same validation as the one-shot
-    commands: the path allowlist."""
+    commands: the path allowlist, plus `own_log`."""
     term = search.strip()
     grep = f" | grep --line-buffered -F -- {shlex.quote(term)}" if term else ""
     n = FOLLOW_INITIAL_LINES
@@ -469,7 +479,7 @@ def build_follow_command(
             options += f" -u {shlex.quote(normalize_unit(unit))}"
         return f"journalctl --no-pager -f -n {n}{options}"
     if source == "file":
-        if not is_path_allowed(path, get_settings().log_file_allowed_path_list):
+        if not _may_read(path, own_log):
             raise LogAccessError(f'"{path}" is outside the allowed log paths.')
         return f"tail -n {n} -F -- {shlex.quote(path)} 2>&1{grep}"
     raise LogAccessError(f'Unknown log source "{source}".')

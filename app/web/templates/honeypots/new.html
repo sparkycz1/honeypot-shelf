@@ -19,6 +19,27 @@
            placeholder="{{ t(request, 'honeypots.new.name_placeholder') }}"
            value="{{ form.name or '' }}">
 
+    <label for="mode">{{ t(request, 'honeypots.mode.label') }}</label>
+    <select id="mode" name="mode">
+      {% for key, info in modes.items() %}
+        <option value="{{ key }}" {% if form.mode == key %}selected{% endif %}>{{ info.name }}{% if key != 'opencanary' %} ({{ t(request, 'honeypots.mode.read_only') }}){% endif %}</option>
+      {% endfor %}
+    </select>
+    <p class="hint">{{ t(request, 'honeypots.mode.hint') }}</p>
+
+    <label for="log_path">{{ t(request, 'honeypots.log_path.label') }}</label>
+    <input type="text" id="log_path" name="log_path" maxlength="255" spellcheck="false"
+           placeholder="{{ t(request, 'honeypots.log_path.default_placeholder') }}"
+           value="{{ form.log_path or '' }}" aria-describedby="log-path-hint">
+    <div class="hint" id="log-path-hint">
+      {{ t(request, 'honeypots.log_path.new_hint') }}
+      <ul>
+        {% for info in modes.values() %}<li>{{ info.name }}: <code>{{ info.default_log_path }}</code></li>{% endfor %}
+      </ul>
+      {{ t(request, 'honeypots.log_path.access_hint') }}
+      {{ t(request, 'honeypots.log_path.dionaea_hint') }}
+    </div>
+
     <label for="ip_address">{{ t(request, 'honeypots.edit.ip_address') }}</label>
     <input type="text" id="ip_address" name="ip_address" required maxlength="255"
            placeholder="{{ t(request, 'honeypots.new.ip_placeholder') }}"

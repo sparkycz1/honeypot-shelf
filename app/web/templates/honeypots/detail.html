@@ -3,6 +3,7 @@
 {% from "partials/_tabnav.html" import render as render_tabnav %}
 {% from "partials/acknowledgement.html" import ack_panel with context %}
 {% from "partials/_os_badge.html" import render as render_os_badge %}
+{% from "partials/_honeypot_mode.html" import log_alert, mode_badge %}
 
 {% block title %}{{ honeypot.name }} — Honeypot Shelf{% endblock %}
 
@@ -10,7 +11,7 @@
 
 {% block content %}
   <div class="page-header" data-live-honeypot-id="{{ honeypot.id }}" data-live-honeypot-name="{{ honeypot.name }}">
-    <h1>{{ render_os_badge(honeypot.os_id, size=28) }} {{ honeypot.name }}</h1>
+    <h1>{{ render_os_badge(honeypot.os_id, size=28) }} {{ honeypot.name }} {{ mode_badge(request, honeypot) }}</h1>
     <div class="page-header-actions">
       {% if request.state.user.is_superadmin %}
         <a href="/audit?target_type=honeypot&target_id={{ honeypot.id }}" class="hint">
@@ -61,6 +62,8 @@
       </span>
     </div>
   </div>
+
+  {{ log_alert(request, honeypot) }}
 
   {% if power_sent %}
     <div class="alert alert-warn">

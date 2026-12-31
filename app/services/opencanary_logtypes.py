@@ -20,6 +20,10 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
+from app.i18n import get_locale
+from app.i18n import translate as translate_in
+from app.services import foreign_events
+
 # id -> human label. Kept as a flat dict (not an enum) — like
 # `HoneypotEvent.event_type` itself, this list belongs to OpenCanary, not
 # this app, and can grow across an OpenCanary upgrade without a Honeypot Shelf
@@ -153,9 +157,19 @@ def _as_int(logtype: object) -> int | None:
 
 def alert_logtypes() -> list[str]:
     """Every known event type that is a real alert (not OpenCanary's own
-    start-up and debug messages), as stored in `HoneypotEvent.event_type` —
-    the choices of a notification rule's "only these types" filter."""
-    return [str(code) for code in sorted(_LABELS) if code not in _INTERNAL_LOGTYPES]
+    start-up and debug messages), Cowrie's and Dionaea's included, as stored
+    in `HoneypotEvent.event_type` — the choices of a notification rule's
+    "only these types" filter."""
+    known = [str(code) for code in sorted(_LABELS) if code not in _INTERNAL_LOGTYPES]
+    return known + list(foreign_events.EVENT_TYPES)
+
+
+def _foreign_label(translate_key: Callable[[str], str], event_type: str) -> str:
+    """The label of a Cowrie or Dionaea event; one without a label (from a
+    newer release) is shown as it is."""
+    if event_type not in foreign_events.EVENT_TYPES:
+        return event_type
+    return translate_key(f"event_label.{event_type}")
 
 
 def logtype_label(logtype: object) -> str:
@@ -169,6 +183,9 @@ def logtype_label(logtype: object) -> str:
     as_int = _as_int(logtype)
     if as_int is not None and as_int in _LABELS:
         return _LABELS[as_int]
+    if foreign_events.is_foreign(logtype):
+        english = get_locale(None)
+        return _foreign_label(lambda key: translate_in(english, key), str(logtype))
     return str(logtype)
 
 
@@ -201,4 +218,6 @@ def localized_logtype_label(translate: Callable[[str], str], logtype: object) ->
     as_int = _as_int(logtype)
     if as_int is not None and as_int in _LABELS and as_int < 99000:
         return translate(f"opencanary.event_label.{as_int}")
+    if foreign_events.is_foreign(logtype):
+        return _foreign_label(translate, str(logtype))
     return logtype_label(logtype)

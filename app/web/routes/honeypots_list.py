@@ -34,7 +34,7 @@ from app.core.security import encrypt_secret
 from app.db.honeypot_columns import honeypot_of, without_details
 from app.db.models.audit_log import AuditOutcome
 from app.db.models.company import Company
-from app.db.models.honeypot import AuthMethod, Honeypot
+from app.db.models.honeypot import AuthMethod, Honeypot, HoneypotMode
 from app.db.models.honeypot_monitoring_sample import HoneypotMonitoringSample
 from app.db.models.honeypot_package import HoneypotPackage
 from app.db.models.honeypot_update_run import UpgradeStrategy
@@ -51,6 +51,7 @@ from app.services.honeypot_actions import (
     trigger_updates,
 )
 from app.services.honeypot_config import export_honeypot_config, import_honeypot_config
+from app.services.honeypot_modes import MODES, log_path_for
 from app.services.honeypot_tags import (
     add_tags_to_honeypots,
     parse_tag_names_from_text,
@@ -319,6 +320,7 @@ async def new_honeypot_form(
         "honeypots/new.html",
         {
             "auth_methods": list(AuthMethod),
+            "modes": MODES,
             "companies": await _get_companies(db, current_user),
             "all_tags": await _get_all_tags(db, current_user),
             "errors": [],
@@ -353,6 +355,8 @@ async def create_honeypot(
     description: str = Form(""),
     runbook: str = Form(""),
     tags: str = Form(""),
+    mode: HoneypotMode = Form(HoneypotMode.OPENCANARY),
+    log_path: str = Form(""),
     current_user: User = Depends(get_current_user),
 ) -> Response:
     # A honeypot can belong to any number of companies, including none
@@ -373,6 +377,8 @@ async def create_honeypot(
             location=location or None,
             description=description or None,
             runbook=runbook or None,
+            mode=mode,
+            log_path=log_path,
         )
     except ValueError as exc:
         await log_event(
@@ -388,6 +394,7 @@ async def create_honeypot(
             "honeypots/new.html",
             {
                 "auth_methods": list(AuthMethod),
+                "modes": MODES,
                 "companies": await _get_companies(db, current_user),
                 "all_tags": await _get_all_tags(db, current_user),
                 "errors": [str(exc)],
@@ -399,6 +406,8 @@ async def create_honeypot(
                     "auth_method": auth_method,
                     "description": description,
                     "runbook": runbook,
+                    "mode": mode,
+                    "log_path": log_path,
                 },
                 "preselected_company_ids": set(company_ids),
                 "csrf_token": csrf_token,
@@ -425,6 +434,8 @@ async def create_honeypot(
         location=payload.location,
         description=payload.description,
         runbook=payload.runbook,
+        mode=payload.mode.value,
+        opencanary_log_path=log_path_for(payload.mode, payload.log_path),
     )
     db.add(honeypot)
     await db.commit()
@@ -539,6 +550,8 @@ _CONFIG_EXPORT_CSV_FIELDS = (
     "description",
     "tags",
     "is_active",
+    "mode",
+    "log_path",
 )
 
 
@@ -561,6 +574,7 @@ _INVENTORY_CSV_FIELDS = (
     "host_key_pinned",
     "facts_updated_at",
     "updates_checked_at",
+    "mode",
 )
 
 
@@ -604,6 +618,7 @@ def _inventory_row(user: User, honeypot: Honeypot) -> dict[str, object]:
         "host_key_pinned": bool(honeypot.host_key_fingerprint),
         "facts_updated_at": iso(honeypot.facts_updated_at),
         "updates_checked_at": iso(honeypot.updates_checked_at) if with_updates else "",
+        "mode": honeypot.mode,
     }
 
 
@@ -715,6 +730,7 @@ async def export_honeypot_config_endpoint(
         for honeypot in export.honeypots:
             row = honeypot.model_dump()
             row["auth_method"] = honeypot.auth_method.value if honeypot.auth_method else ""
+            row["mode"] = honeypot.mode.value
             row["tags"] = ", ".join(honeypot.tags)
             # Doesn't flatten sensibly into one CSV cell — JSON export is
             # the full-fidelity round-trip for a runbook, same reasoning

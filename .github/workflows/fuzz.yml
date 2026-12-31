@@ -106,6 +106,7 @@ jobs:
           - updates
           - canary_log
           - canary_event
+          - foreign_log
           - opencanary_config
           - ssh_keys
           - redirect

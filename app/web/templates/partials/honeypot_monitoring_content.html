@@ -56,14 +56,14 @@
 
   <div class="monitoring-grid">
     {% if honeypot.monitoring_updated_at %}
-      {# --- OpenCanary service --- #}
+      {# --- the honeypot's own service --- #}
       {% set canary_footer = none %}
       {% if history.latest_opencanary_active is not none %}
         {% set canary_footer = t(request, 'honeypots.monitoring.status') ~ ' ' ~ (t(request, 'honeypots.monitoring.opencanary_up') if history.latest_opencanary_active else t(request, 'honeypots.monitoring.opencanary_down')) %}
       {% endif %}
       {{ chart_card(
-           t(request, 'honeypots.monitoring.opencanary_service'), t(request, 'honeypots.monitoring.card.opencanary_hint'),
-           chart([('OpenCanary', history.opencanary_uptime_percent)], ts, fmt='percent', fixed_max=100, steps=true, time_format=tf, colors=(chart_palette[1],)),
+           t(request, 'honeypots.monitoring.opencanary_service', name=mode_info(honeypot).name), t(request, 'honeypots.monitoring.card.opencanary_hint', unit=mode_info(honeypot).unit),
+           chart([(mode_info(honeypot).name, history.opencanary_uptime_percent)], ts, fmt='percent', fixed_max=100, steps=true, time_format=tf, colors=(chart_palette[1],)),
            footer=canary_footer, empty_text=no_data) }}
 
       {# --- CPU --- #}

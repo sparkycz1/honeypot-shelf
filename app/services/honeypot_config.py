@@ -48,10 +48,12 @@ from sqlalchemy.orm import selectinload
 
 from app.auth.scope import companies_shown, companies_visible_to, honeypots_visible_to
 from app.db.models.company import Company
-from app.db.models.honeypot import AuthMethod, Honeypot
+from app.db.models.honeypot import AuthMethod, Honeypot, HoneypotMode
 from app.db.models.user import User
 from app.schemas.honeypot_config import CompanyExport, HoneypotConfigExport, HoneypotExport
+from app.services.honeypot_modes import log_path_for
 from app.services.honeypot_tags import set_honeypot_tags
+from app.services.watched_files import is_usable_path
 
 # Shown once per import result, regardless of how many honeypots were
 # created — every one of them starts with no pinned host key.
@@ -92,6 +94,10 @@ async def export_honeypot_config(db: AsyncSession, user: User) -> HoneypotConfig
             runbook=h.runbook,
             tags=[tag.name for tag in h.tags],
             is_active=h.is_active,
+            mode=HoneypotMode(h.mode),
+            # None for one the import would refuse; OpenCanary's own is found
+            # again in its configuration.
+            log_path=h.opencanary_log_path if is_usable_path(h.opencanary_log_path) else None,
         )
         for h in honeypot_result.scalars().all()
     ]
@@ -202,6 +208,8 @@ async def import_honeypot_config(db: AsyncSession, payload: HoneypotConfigExport
             description=honeypot.description,
             runbook=honeypot.runbook,
             is_active=honeypot.is_active,
+            mode=honeypot.mode.value,
+            opencanary_log_path=log_path_for(honeypot.mode, honeypot.log_path),
         )
         db.add(new_honeypot)
         if honeypot.tags:

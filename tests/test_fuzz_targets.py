@@ -37,6 +37,11 @@ _SEEDS: list[bytes] = [
     b'{"logtype": "' + b"x" * 200 + b'"}' + _POLL_END,
     b'{"src_port": 99999999999, "dst_port": -5}' + _POLL_END,
     b'{"src_host": 12}' + _POLL_END,
+    # The same for Cowrie and Dionaea.
+    b'{"eventid": "cowrie.' + b"x" * 200 + b'", "timestamp": "9999-12-31T23:59:59-23:59"}\n',
+    b'{"eventid": "cowrie.login.failed", "username": [1], "password": null, "src_port": -1}\n',
+    b'{"src_ip": "::ffff:192.0.2.1", "connection": [], "credentials": [1, {"password": {}}]}\n',
+    b'{"connection": {"protocol": {"a": 1}, "type": 3}, "credentials": {"username": 1}}\n',
     b'{"src_host": "' + b"a" * 100 + b'"}' + _POLL_END,
     b'{"logdata": "str"}' + _POLL_END,
     b"[" * 5000 + _POLL_END,

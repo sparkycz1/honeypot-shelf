@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <b>Run a fleet of OpenCanary honeypots from one browser tab.</b><br>
+  <b>Run a fleet of OpenCanary, Cowrie and Dionaea honeypots from one browser tab.</b><br>
   Put decoys at every site, see who touches them, and keep them patched and healthy, for many companies at once.
 </p>
 
@@ -33,6 +33,8 @@ cheap Raspberry Pi into one. Honeypot Shelf looks after many of them.
 - **From a fresh system to a working honeypot in one form**, over SSH, with
   live progress. Nothing else runs on the honeypot: no agent, no open port on
   your side.
+- **Cowrie and Dionaea too**, read-only: their events, updates and monitoring
+  sit next to OpenCanary's, their own settings are never touched.
 - **Events, attackers, map.** Every alert, one row per attacking address, and
   a blocklist your firewall can download.
 - **Convincing decoys.** 14 templates (a NAS, a mail server, a camera) with

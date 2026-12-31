@@ -47,6 +47,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.security import decrypt_secret, encrypt_secret
 from app.db.models.honeypot import Honeypot
 from app.db.models.honeypot_watched_file import HoneypotWatchedFile
+from app.services.honeypot_modes import is_configurable
 
 MAX_FILES = 20
 MAX_BYTES = 65536
@@ -62,8 +63,9 @@ _STATES = (STATE_OK, STATE_MISSING, STATE_UNREADABLE, STATE_TOO_LARGE)
 # the management account's own `~/.ssh/authorized_keys`
 # (`default_paths`): the decoy's own configuration, who may log in and how,
 # and who may become root.
+_OPENCANARY_CONF = "/etc/opencanaryd/opencanary.conf"
 DEFAULT_PATHS = (
-    "/etc/opencanaryd/opencanary.conf",
+    _OPENCANARY_CONF,
     "/etc/ssh/sshd_config",
     "/etc/passwd",
     "/etc/sudoers",
@@ -109,11 +111,12 @@ def parse_paths(text: str) -> list[str]:
     return paths
 
 
-def default_paths(home: str | None) -> list[str]:
+def default_paths(honeypot: Honeypot, home: str | None) -> list[str]:
     """`DEFAULT_PATHS`, plus `<home>/.ssh/authorized_keys` of the account
     Honeypot Shelf logs in as when its home directory is known (and is not
-    root's, already in the list)."""
-    paths = list(DEFAULT_PATHS)
+    root's, already in the list). Without OpenCanary's configuration on a
+    honeypot that is not OpenCanary."""
+    paths = [p for p in DEFAULT_PATHS if p != _OPENCANARY_CONF or is_configurable(honeypot)]
     if home and _HOME_RE.match(home) and ".." not in home.split("/"):
         keys = home.rstrip("/") + "/.ssh/authorized_keys"
         if is_usable_path(keys) and keys not in paths:

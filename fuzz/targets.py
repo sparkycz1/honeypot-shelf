@@ -27,12 +27,14 @@ from typing import Any, cast
 
 from app.auth.ssh_keys import InvalidSshPublicKeyError, parse_ssh_public_keys
 from app.db.models.honeypot import Honeypot
+from app.services import foreign_events
 from app.services.event_search import parse_time as _parse_iso
-from app.services.honeypot_events import build_event
+from app.services.honeypot_events import build_event, build_foreign_event
 from app.services.honeypot_tags import parse_tag_names_from_text
 from app.services.watched_files import WatchedFilesError, is_usable_path, parse_output, parse_paths
 from app.ssh.canary_activity import parse_read_output
 from app.ssh.facts import parse_facts_output
+from app.ssh.json_log import parse_read_output as parse_json_log
 from app.ssh.logs import is_path_allowed, parse_directory_listing
 from app.ssh.monitoring import parse_monitoring_output
 from app.ssh.opencanary_config import (
@@ -61,6 +63,8 @@ from app.web.redirects import safe_local_path
 
 # `build_event` only reads the honeypot's id.
 _HONEYPOT = cast(Honeypot, SimpleNamespace(id=uuid.UUID(int=1)))
+_COWRIE = cast(Honeypot, SimpleNamespace(id=uuid.UUID(int=2), mode="cowrie"))
+_DIONAEA = cast(Honeypot, SimpleNamespace(id=uuid.UUID(int=3), mode="dionaea"))
 
 
 def _text(data: bytes) -> str:
@@ -147,6 +151,24 @@ def canary_event(data: bytes) -> None:
         canary_log(json.dumps(payload).encode() + b"\n\n===READ=== 0\n")
 
 
+def foreign_log(data: bytes) -> None:
+    """A Cowrie or Dionaea log poll: as attacker-influenced as OpenCanary's,
+    and read as bytes. Also what the event page and the attacker page take
+    out of a stored line."""
+    # The framing the read command adds, unless the input brings its own.
+    framed = data if b"===READ===" in data else data + b"\n===READ=== 0 0 1 1\n"
+    for line in parse_json_log(framed).events:
+        for honeypot in (_COWRIE, _DIONAEA):
+            event = build_foreign_event(honeypot, line)
+            assert foreign_events.is_foreign(event.event_type) and len(event.event_type) <= 100
+            assert event.src_ip is None or len(event.src_ip) <= 64
+            for port in (event.src_port, event.dst_port):
+                assert port is None or (type(port) is int and 0 <= port <= 65535)
+            assert event.occurred_at.tzinfo is not None
+            foreign_events.details(event.event_type, line)
+            foreign_events.credentials(event.event_type, line)
+
+
 def opencanary_config(data: bytes) -> None:
     try:
         config = parse_config(_text(data))
@@ -210,6 +232,7 @@ TARGETS: dict[str, Callable[[bytes], None]] = {
         updates,
         canary_log,
         canary_event,
+        foreign_log,
         opencanary_config,
         ssh_keys,
         redirect,

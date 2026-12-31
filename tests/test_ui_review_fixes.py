@@ -76,12 +76,12 @@ async def test_ssh_and_opencanary_state_are_named_apart_on_every_page(
     assert "badge-error\">SSH unreachable" not in listed
 
     dashboard = (await client.get("/dashboard")).text
-    for label in ("OpenCanary reporting", "OpenCanary silent", "SSH unreachable"):
+    for label in ("Honeypot reporting", "Honeypot silent", "SSH unreachable"):
         assert f'<span class="stat-label">{label}</span>' in dashboard
 
     company = (await client.get(f"/companies/{company_id}")).text
     assert '<span class="stat-label">SSH reachable</span>' in company
-    assert '<span class="stat-label">OpenCanary reporting</span>' in company
+    assert '<span class="stat-label">Honeypots reporting</span>' in company
 
 
 @pytest.mark.asyncio
@@ -349,7 +349,7 @@ async def test_notification_toggle_texts_reach_the_script_translated(
     strings = json.loads(tag.split("data-i18n='", 1)[1].split("'", 1)[0])
     assert strings["blocked"] == "Oznámení zablokována"
     assert "nastavení webu" in strings["blocked_hint"]
-    assert strings["kind.activity"] == "Nová aktivita OpenCanary"
+    assert strings["kind.activity"] == "Nová aktivita honeypotu"
 
 
 def test_live_updates_script_has_no_untranslatable_button_text() -> None:
